@@ -82,7 +82,7 @@ ride claude", and checked against the real, current `claude`, `codex` and `gemin
 - MCP server: stdout is reserved for JSON-RPC (stray prints go to stderr), UTF-8 stdio, `isError` on failures,
   `instructions` in `initialize`, `--host` and `--ask-on-tty`. Standalone it no longer prompts on a terminal the host
   may be drawing on.
-- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 47 new tests ( total).
+- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 47 new tests (133 total).
 - **Sign-in when it's needed.** The first time a plan CLI says it's signed out, CHODE opens its sign-in
   (`claude auth login` / `codex login` / `gemini`) — inline in the terminal, or in its own window from the GUI —
   waits, and retries the message. Once per session; after that it's a clear `[auth]` error with what to do.
