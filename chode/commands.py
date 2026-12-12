@@ -459,7 +459,9 @@ def handle_slash(cmd, ctx):
         else:
             out = ride(rest[0], cfg, rest[1:])
             if out:
-                print(yellow(out))
+                print(red("  ✗ " + str(out)))
+            else:
+                print(dim("  back in CHODE"))
 
     elif name == "gui":
         print(dim("  launching the GUI in your browser — Ctrl-C there to come back"))

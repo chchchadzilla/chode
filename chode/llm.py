@@ -176,11 +176,11 @@ class LLMClient:
                 self._plan = PlanClient(self.cfg, self.provider)
             try:
                 try:
-                    resp = self._plan.chat(system, messages, on_text=on_text)
+                    resp = self._plan.chat(system, messages, on_text=on_text, tools=bool(tools))
                 except PlanAuthError:
                     if not self._plan_login():
                         raise
-                    resp = self._plan.chat(system, messages, on_text=on_text)
+                    resp = self._plan.chat(system, messages, on_text=on_text, tools=bool(tools))
             except PlanAuthError as e:
                 from .plans import AUTH_ARGS
                 cli = self._plan.cli or self.provider

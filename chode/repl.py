@@ -330,7 +330,8 @@ def start_chat(cfg, args, cont=False, oneshot=None):
             # nobody can answer a permission prompt → deny unsafe actions instead of hanging forever
             repl.ui.interactive = False
             if cfg["mode"] in ("ask", "edits"):
-                repl.ui.notice(f"  (non-interactive: actions that need approval are denied in mode '{cfg['mode']}' — use --mode yolo or --mode edits)", "dim")
+                repl.ui.notice(f"  (non-interactive: actions that need approval are denied in mode '{cfg['mode']}'"
+                               + ("" if cfg["mode"] == "yolo" else " — add --yolo to allow everything but dangerous commands") + ")", "dim")
         repl.boot(cont=cont or getattr(args, "cont", False), quiet=True)
         try:
             repl.run_turn(oneshot)

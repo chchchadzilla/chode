@@ -32,8 +32,9 @@ def test_manager_namespacing(project):
 def test_chode_as_mcp_server(project):
     """Drive `chode mcp-serve` with our own client: tools list + a guarded call."""
     tmp, cfg, app = project
-    env = {**os.environ, "CHODE_MCP_CWD": str(tmp)}
-    s = McpServer("chode", {"transport": "stdio", "command": PY, "args": ["-m", "chode", "mcp-serve", "--mode", "edits"], "env": env})
+    from chode.plans import chode_mcp_spec
+    spec = chode_mcp_spec("edits", tmp)             # exactly what a vendor CLI is told to run — from a non-repo cwd
+    s = McpServer("chode", {"transport": "stdio", **spec, "env": {**os.environ, **spec["env"]}})
     s.start()
     assert not s.error, s.error
     names = {t["name"] for t in s.tools}

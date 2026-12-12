@@ -93,6 +93,23 @@ def run_memory_cli(cfg, argv):
         print(f"  {e['id']} {time.strftime('%m-%d', time.localtime(e.get('ts', 0)))} [{e.get('kind')}/{e.get('scope')}] {e['text'][:110]}")
 
 
+PASSTHROUGH = ("ride", "mcp-serve")
+_VALUE_FLAGS = ("-p", "--print", "--provider", "--model", "--mode", "--cwd", "--port")
+
+
+def _passthrough_at(raw):
+    """Index of a command whose arguments are forwarded verbatim, or None."""
+    for i, tok in enumerate(raw):
+        if tok in _VALUE_FLAGS:
+            continue
+        if i and raw[i - 1] in _VALUE_FLAGS:
+            continue                      # the value of a flag (`chode -p ride` is a prompt, not the command)
+        if tok.startswith("-"):
+            continue
+        return i if tok in PASSTHROUGH else None   # the first bare word is the command
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="chode", description=f"CHODE v{VERSION} — {TAGLINE}",
                                  epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -109,11 +126,22 @@ def main(argv=None):
     ap.add_argument("--cwd", help="run in this directory")
     ap.add_argument("--port", type=int, help="gui port")
     ap.add_argument("--version", action="version", version=f"CHODE {VERSION}")
-    # sub-command flags (`chode import --drives`, `chode ship --no-push`, `chode index --full`, `chode order --json` …)
-    # belong to the command, not to argparse: keep them, don't die on them
-    args, unknown = ap.parse_known_args(argv)
-    args.cmd_args = list(args.cmd_args) + list(unknown)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    cut = _passthrough_at(raw)
+    if cut is not None:
+        # `chode ride claude --resume abc`, `chode mcp-serve --host claude --mode edits`: everything after the
+        # command belongs to it, in the order it was typed
+        args = ap.parse_args(raw[:cut + 1])
+        args.cmd_args = raw[cut + 1:]
+    else:
+        # sub-command flags (`chode import --drives`, `chode ship --no-push`, `chode index --full`, `chode order --json` …)
+        # belong to the command, not to argparse: keep them, don't die on them
+        args, unknown = ap.parse_known_args(raw)
+        args.cmd_args = list(args.cmd_args) + list(unknown)
 
+    if args.command == "mcp-serve":
+        from .mcp_server import guard_stdout
+        guard_stdout()                    # stdout is the JSON-RPC stream from here on; prints go to stderr
     if args.cwd:
         os.chdir(args.cwd)
     ensure_home()
@@ -149,12 +177,14 @@ def main(argv=None):
 
     if cmd == "mcp-serve":
         from .mcp_server import serve
-        mode = cfg["mode"]
-        if "--mode" in args.cmd_args:
-            i = args.cmd_args.index("--mode")
-            if i + 1 < len(args.cmd_args):
-                mode = args.cmd_args[i + 1]
-        serve(mode=mode)
+
+        def flag(name, default=""):
+            if name in args.cmd_args:
+                i = args.cmd_args.index(name)
+                if i + 1 < len(args.cmd_args):
+                    return args.cmd_args[i + 1]
+            return default
+        serve(mode=flag("--mode", cfg["mode"]), host=flag("--host"), ask_on_tty="--ask-on-tty" in args.cmd_args)
         return
 
     if cmd == "chat":
@@ -206,7 +236,8 @@ def main(argv=None):
             return
         out = ride(args.cmd_args[0], cfg, args.cmd_args[1:])
         if out:
-            print(red(str(out)))
+            print(red("  ✗ " + str(out)))
+            sys.exit(1)
     elif cmd == "order":
         from .wizard import run_order_cli
         run_order_cli(cfg, args.cmd_args)
