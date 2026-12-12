@@ -71,6 +71,9 @@ ride claude", and checked against the real, current `claude`, `codex` and `gemin
 - **`chode ride` grew up.** It self-tests CHODE's tool server before launching and says exactly what is wrong; mounts only
   the tools the vendor TUI lacks (memory, search, ORDER, backup, ship, images) in a hosted mode that never prompts on the
   TUI's terminal; and returns to CHODE when you quit.
+- **Zero-config prefers your plan.** With nothing configured, CHODE uses a subscription CLI that is installed and signed
+  in before it reaches for a free model (`plan_fallback: false` to opt out). The first-run menu says "press Enter to
+  start coding" instead of sending you to the setup wizard.
 - **`chode doctor` proves the bridge** per installed CLI: found (and what really runs behind an npm shim) → runs →
   signed in → tool server starts from any folder.
 - **Shorter failures.** A connection failure prints four lines: what happened, the first thing to do, a free way to keep

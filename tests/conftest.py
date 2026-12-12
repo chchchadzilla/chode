@@ -45,6 +45,7 @@ def project(tmp_path, monkeypatch):
     cfg["mode"] = "yolo"
     cfg["fallbacks"] = False          # tests opt in to the ladder explicitly (never hit the real network)
     cfg["retries"] = 0
+    cfg["plan_fallback"] = False      # never probe the developer's real claude/codex/gemini CLIs from a test
     cfg["rag"]["auto_index"] = False
     cfg["order"]["auto_backup_hours"] = 0
     cfg["memory"]["auto_reflect"] = False

@@ -164,6 +164,7 @@ DEFAULT_CONFIG = {
     "banner": {"image_provider": "auto"},
     "agents": {"subagent_model": "", "max_depth": 2},
     # ---- lifeline: never die on a connection error ----
+    "plan_fallback": True,          # the auto ladder may use a subscription CLI that is installed and signed in
     "fallbacks": "auto",            # "auto" = any provider with a key → local servers → keyless free; a list of
                                     # "provider" or "provider:model" strings to control the order; false = off
     "retries": 3,                   # network / 429 / 5xx retries per request (exponential backoff)

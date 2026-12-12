@@ -24,6 +24,8 @@ With `fallbacks: "auto"` (the default), in order:
 
 1. the provider you configured, if it can plausibly work (key present / server running / keyless);
 2. `last_known_good`;
+2½. **a subscription you already pay for**: `claude-plan`, `codex-plan`, `gemini-plan`, when that CLI is installed
+   *and* says it is signed in (`plan_fallback: false` turns this off);
 3. any other provider with a key in your environment or config, best first:
    anthropic → openai → gemini → xai → groq → openrouter → deepseek → mistral → cerebras → together → moonshot → huggingface;
 4. local servers that are **actually running**: Ollama (picks your best installed coder model), LM Studio, `local`;
@@ -122,6 +124,7 @@ opens the signup page for you and only asks you to paste the key.
 |---|---|---|
 | `fallbacks` | `"auto"` | `"auto"` · a list of `"provider"` / `"provider:model"` · `false` |
 | `retries` | `3` | per-request retries for network / 429 / 5xx |
+| `plan_fallback` | `true` | let the auto ladder use a signed-in subscription CLI before the free rungs |
 | `last_known_good` | `{}` | written automatically; `/provider keep` promotes the current one to default |
 | `param_quirks` | `{}` | `{"<model>": ["temperature", …]}` — settings a model rejected; written automatically, cleared with `/sampling forget` |
 | `sampling` | see [sampling.md](sampling.md) | temperature / top_p / top_k defaults + per-provider / per-model overrides |

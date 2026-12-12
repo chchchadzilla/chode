@@ -138,6 +138,24 @@ def usable(cfg, provider):
     return bool(api_key_for(cfg, provider))
 
 
+# A subscription you already pay for beats a rate-limited free model: plans go first on the auto ladder,
+# but only when the CLI is installed AND says it is signed in (a signed-out plan would just open a browser).
+PLAN_ORDER = ["claude-plan", "codex-plan", "gemini-plan"]
+_plan_ready = {}
+
+
+def plan_ready(provider):
+    """Installed and signed in. Cached for the process: asking the CLI costs about a second."""
+    if provider not in _plan_ready:
+        try:
+            from .plans import PLAN_CLIS, _which, logged_in
+            cli = PLAN_CLIS.get(provider, (None,))[0]
+            _plan_ready[provider] = bool(cli and _which(cli) and logged_in(cli) is True)
+        except Exception:
+            _plan_ready[provider] = False
+    return _plan_ready[provider]
+
+
 def ladder(cfg, exclude=()):
     """Ordered [(provider, model)] candidates that can plausibly work, best first."""
     fb = cfg.get("fallbacks", "auto")
@@ -171,6 +189,10 @@ def ladder(cfg, exclude=()):
                     continue
                 add(p, dm)
         return out
+    if cfg.get("plan_fallback", True):
+        for p in PLAN_ORDER:
+            if p not in exclude and plan_ready(p):
+                add(p, "")
     for p in AUTO_ORDER:
         if p in ("ollama", "lmstudio", "local"):
             if usable(cfg, p):
@@ -197,6 +219,15 @@ def pick_ollama_model(models):
 def status(cfg):
     """Human-readable detection report: [(provider, ok, note)]."""
     rows = []
+    try:
+        from .plans import PLAN_CLIS, _which
+        for p in PLAN_ORDER:
+            cli = PLAN_CLIS[p][0]
+            if _which(cli):
+                ready = plan_ready(p)
+                rows.append((p, ready, "your subscription, signed in" if ready else f"installed, not signed in — /login {cli}"))
+    except Exception:
+        pass
     for p in AUTO_ORDER:
         style, default_url, key_env, default_model = PROVIDERS[p]
         if p in ("ollama", "lmstudio", "local"):
