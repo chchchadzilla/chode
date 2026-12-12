@@ -3,6 +3,9 @@
 A repo is in ORDER when a stranger can clone it, understand it, run it, and trust it.
 CHODE checks that on every session start and fixes it on request.
 
+A fixture that is meant to look like a secret (a scanner test, a docs example) can carry the marker
+`chode:allow-secrets` anywhere in the file; the audit then skips that file.
+
 ## The audit (`/status`, `chode order`, `order_status` tool)
 
 | check | weight | fixable by |

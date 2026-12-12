@@ -262,7 +262,10 @@ def audit(cwd=None):
                 continue
             try:
                 if p.is_file() and p.stat().st_size < 400_000:
-                    hits = scan_for_secrets(p.read_text(errors="replace", encoding="utf-8"), max_hits=2)
+                    text = p.read_text(errors="replace", encoding="utf-8")
+                    if "chode:allow-secrets" in text:
+                        continue          # a fixture that is SUPPOSED to look like a secret says so (like gitleaks:allow)
+                    hits = scan_for_secrets(text, max_hits=2)
                     if hits:
                         secret_hits.append(f"{rel} ({hits[0][0]})")
             except Exception:
