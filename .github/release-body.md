@@ -1,31 +1,34 @@
-**CHODE 1.0.2 — code thicc like a tuna can.** 🥫
+**CHODE 2.0.0 — thiccer, shorter, more tuna cans.** 🥫
 
-> 1.0.2 is the "it still didn't work" release, built from a real first run: `HTTP 400 from anthropic: "temperature is deprecated for this model."`, a saved model of `anthropic/opus-5.5`, and a useless "tip: run chode import" afterwards. Now: **model names are normalized and checked against the live list the moment you set them**, **settings a model won't take are dropped, retried and remembered per model**, **`/sampling` lets you set temperature / top_p / top_k globally, per provider or per model**, **every failure prints the whole "what do I do now" answer**, and **`chode import --drives` finds your skills on other drives**.
+> The Plan Bridge was rebuilt after "it's giving errors when trying to ride claude", and checked against the real, current `claude`, `codex` and `gemini` CLIs. Your subscription now drives CHODE's tools **from any folder**, with CHODE's own permission prompts and `/undo`.
 
-The coding harness that works with any AI, rides the subscription you already pay for, imports your gear from every other coding agent in one click, remembers you between sessions, and keeps every repo in ORDER.
-
-## Install
+## Install / update
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh   # mac / linux
 irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex         # windows
 pipx install git+https://github.com/chchchadzilla/chode                                 # anywhere (or the wheel below)
-chode setup && chode import --drives
 ```
+Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-start`.
 
-## What's new in 1.0.2
+## Thiccer
 
-- 🔤 **Model names fix themselves** — `anthropic/opus-5.5`, `Opus 5.5`, `gpt5 mini` → `claude-opus-5-5`, `gpt-5-mini`; then verified against the provider's live model list on `/model`, `/provider`, in the wizard and via `chode --model`. Typos resolve to the closest real id, out loud.
-- 🎚 **Sampling that respects the model** — Claude 4.7+/5.x reject `temperature`; CHODE knows, learns the rest from the 400, drops the setting, retries, remembers it per model. `/sampling` shows what's sent and sets temperature / top_p / top_k globally, per provider or per model (OpenRouter and Ollama models that take them still get them).
-- 🧭 **The failure block** — what happened · what CHODE already did · do this now (specific to the error) · three free ways to be coding in 2 minutes · `/fix`. No more one-line tips.
-- 💾 **Import from other drives** — `chode import --drives` scans D:, E:, `/Volumes/*`, `/media/*`, `/mnt/*` (incl. WSL) for agent folders and SKILL.md skills; `chode import <folder>` takes any folder.
-- 🐛 Sub-command flags (`--yes`, `--full`, `--no-push`, `--draft`, `--json`) work again.
+- 🔧 **`ride` and plan providers work from any folder.** They only worked when you were standing in the CHODE checkout ("No module named chode" everywhere else).
+- 🔗 **The link.** A plan model's tool calls run in the CHODE session you're looking at: CHODE's own permission prompt with the diff, `/undo`, skills, todos, your MCP servers, the ledger. Same as an API key.
+- 📥 **Prompt on stdin.** Nothing you type meets a shell, a quoting rule or Windows' 32,767-character limit.
+- 🧭 **Current CLIs.** Codex dropped `--full-auto`; Gemini only takes MCP servers from settings files. Both fixed.
+- 🚫 **Errors are errors.** A usage limit, unknown model or signed-out CLI is never shown as the model's answer.
+- 🔒 **`ride codex|gemini` no longer writes your private notes into the project.**
+- 🩺 **`chode doctor` proves the chain:** CLI found → runs → signed in → tool server starts.
+- 💾 **Config saves only what you changed**, so fixed command templates actually reach you.
 
-## Since 1.0.0
+## Shorter
 
-- 🪢 **The lifeline** (1.0.1) — retries with backoff, classified errors with hints, model auto-correction, a fallback ladder ending in a free keyless model, a startup guarantee, `chode fix`.
-- 💳 **Plan Bridge** — `claude-plan` / `codex-plan` / `gemini-plan` drive the official CLIs with CHODE mounted as an MCP server.
-- 🥤 **The Gulp** — one-click import from 20+ agents. 📐 **ORDER** — audit, scaffold, ABOUT.md, backups. 🧠 **Persistent memory**. 🪞 **Conscience + ledger**. 🔎 **Local RAG**. 🚀 **Ship & release**. 🖥 **The Deck** GUI. 🎨 **Banners**. 🪝 Hooks, sub-agents, streaming TUI, hardened security.
-- 📦 `pip`/`pipx` installable, `chode` command, 86 offline tests.
+- ✂️ A connection failure is **four lines**. `/why` (or `chode why`) has the full walkthrough.
+- ⌨️ **Hints you can type.** Started from a checkout, `chode setup` in a hint becomes `.\chode-start setup`.
 
-Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+## More tuna cans
+
+- 🥫 The ORDER score reads in cans. `/ship` stacks one, `/release` a six-pack. `/cans` shows the shelf.
+
+112 offline tests, including a fake vendor CLI that drives the bridge end to end. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
