@@ -307,3 +307,23 @@ def test_interrupt_during_a_bridged_turn_stops_the_cli(fake_claude, monkeypatch)
     with pytest.raises(KeyboardInterrupt):
         LLMClient(cfg).chat("s", [{"role": "user", "content": "go"}], tools=[{"name": "x"}])
     assert not Path("never.txt").exists()
+
+
+def test_link_is_gone_after_the_turn(fake_claude, monkeypatch):
+    """close() must really close: no listener left to connect to, no accept thread per message."""
+    import socket
+    import threading
+    import time
+    link = plans.BridgeLink()
+    port = link.port
+    socket.create_connection(("127.0.0.1", port), timeout=2).close()        # reachable while the turn runs
+    link.close()
+    time.sleep(0.6)
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", port), timeout=1)
+    cfg, app, read_log = fake_claude
+    before = threading.active_count()
+    for _ in range(3):
+        LLMClient(cfg).chat("s", [{"role": "user", "content": "go"}], tools=[{"name": "x"}])
+    time.sleep(0.8)
+    assert threading.active_count() <= before + 1, [th.name for th in threading.enumerate()]

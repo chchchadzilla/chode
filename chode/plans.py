@@ -387,18 +387,23 @@ class BridgeLink:
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.bind(("127.0.0.1", 0))
         self._srv.listen(8)
+        self._srv.settimeout(0.25)           # so the accept loop notices close() (closing a socket doesn't wake accept())
         self.port = self._srv.getsockname()[1]
+        self._conns = []
         threading.Thread(target=self._accept, daemon=True).start()
 
     def env(self):
         return {"CHODE_LINK": f"127.0.0.1:{self.port}", "CHODE_LINK_TOKEN": self.token}
 
     def close(self):
+        """Stop listening, drop every connection, and answer whatever is still queued. After this nothing can
+        reach the session through the link."""
         self._closed = True
-        try:
-            self._srv.close()
-        except Exception:
-            pass
+        for sock in [self._srv] + list(self._conns):
+            try:
+                sock.close()
+            except Exception:
+                pass
         while True:                          # nobody will run these any more: answer them so their threads end
             try:
                 _, _, box, done = self._queue.get_nowait()
@@ -408,11 +413,15 @@ class BridgeLink:
             done.set()
 
     def _accept(self):
-        while True:
+        while not self._closed:
             try:
                 conn, _ = self._srv.accept()
+            except socket.timeout:
+                continue
             except OSError:
                 return
+            conn.settimeout(None)
+            self._conns.append(conn)
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
     def _serve(self, conn):
@@ -423,7 +432,7 @@ class BridgeLink:
                     msg = json.loads(raw.decode("utf-8"))
                 except Exception:
                     continue
-                if not isinstance(msg, dict) or not hmac.compare_digest(str(msg.get("token", "")), self.token):
+                if self._closed or not isinstance(msg, dict) or not hmac.compare_digest(str(msg.get("token", "")), self.token):
                     break
                 try:
                     reply = self._handle(msg)
@@ -451,7 +460,9 @@ class BridgeLink:
                 return {"text": "Error: the CHODE turn has ended.", "error": True}
             box, done = {}, threading.Event()
             self._queue.put((name, args, box, done))
-            done.wait()
+            while not done.wait(0.5):
+                if self._closed:             # queued just as the turn ended: nobody will run it
+                    return {"text": "Error: the CHODE turn ended before this tool could run.", "error": True}
             return box.get("reply") or {"text": "Error: no reply", "error": True}
         return {}
 
@@ -495,6 +506,20 @@ class _Done:
         self.returncode, self.stdout, self.stderr = returncode, stdout or "", stderr or ""
 
 
+def _stop(proc):
+    """Stop the vendor CLI and, on Windows, the MCP server it started (taskkill /T)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=15)
+        else:
+            proc.kill()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def _run_cli(argv, stdin_text, env, link, name, timeout=3600):
     """Run the vendor CLI to completion. Its output is collected on a helper thread while THIS thread serves
     the tool calls it makes through the link. Ctrl-C (or the hour running out) stops the CLI."""
@@ -525,14 +550,11 @@ def _run_cli(argv, stdin_text, env, link, name, timeout=3600):
             if time.time() > deadline:
                 raise subprocess.TimeoutExpired(argv, timeout)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        _stop(proc)
         t.join(10)
         raise RuntimeError("plan bridge timed out after 1h")
     except BaseException:
-        try:
-            proc.kill()
-        except Exception:
-            pass
+        _stop(proc)
         t.join(10)
         raise
     return _Done(proc.returncode, box.get("out"), box.get("err"))
