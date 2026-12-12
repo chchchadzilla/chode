@@ -45,6 +45,8 @@ def test_edits_keep_the_files_line_endings(project):
     lf.write_bytes(b"#!/bin/sh\necho one\necho two\n")
     assert tools.tool_edit_file({"path": str(crlf), "old_str": "two\nthree", "new_str": "2\n3"}).startswith("Edited")
     assert crlf.read_bytes() == b"one\r\n2\r\n3\r\n"                     # the model wrote \n; the file stayed CRLF
+    assert tools.tool_edit_file({"path": str(crlf), "old_str": "2", "new_str": "2\n2b\n2c"}).startswith("Edited")
+    assert crlf.read_bytes() == b"one\r\n2\r\n2b\r\n2c\r\n3\r\n"           # one line in, three out: no bare \n mixed in
     assert tools.tool_edit_file({"path": str(lf), "old_str": "echo two", "new_str": "echo 2"}).startswith("Edited")
     assert lf.read_bytes() == b"#!/bin/sh\necho one\necho 2\n"           # … and LF stayed LF (no \r in a shell script)
     tools.tool_write_file({"path": str(crlf), "content": "a\nb\n"})

@@ -33,7 +33,11 @@ ride claude", and checked against the real, current `claude`, `codex` and `gemin
   later commands. Every command in the line must now be allowlisted (as whole words: `cat` no longer allows
   `catastrophe.sh`), and none may write a file or nest another command. `2>&1` and `>/dev/null` are still fine.
 - **Line endings.** `edit_file` / `write_file` rewrote every line ending in the file to the platform's (a one-word
-  edit showed the whole file as changed; shell scripts got `\r`). A file keeps the endings it has.
+  edit showed the whole file as changed; shell scripts got `\r`). A file keeps the endings it has, including the
+  lines an edit adds.
+- **`generate_image` stays in its lane.** It writes image files only (`.png`, `.svg`, `.jpg`, `.webp`), and a path
+  outside the project or in a sensitive folder is flagged like any other write. During a ride it never overwrites an
+  existing file, because Gemini and Codex don't ask before an MCP call and there is no `/undo` from there.
 - **Windows paths in the prompt.** `@src\main.py` attached a folder listing, `@C:\…` attached nothing, and a line
   ending in `\` was swallowed as a continuation.
 - **UTF-8.** Git file names, `ollama pull` progress, hooks, `gh` and VS Code extension output were decoded with the
@@ -85,7 +89,7 @@ ride claude", and checked against the real, current `claude`, `codex` and `gemin
 - MCP server: stdout is reserved for JSON-RPC (stray prints go to stderr), UTF-8 stdio, `isError` on failures,
   `instructions` in `initialize`, `--host` and `--ask-on-tty`. Standalone it no longer prompts on a terminal the host
   may be drawing on.
-- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 47 new tests (133 total).
+- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 51 new tests (137 total).
 - **Sign-in when it's needed.** The first time a plan CLI says it's signed out, CHODE opens its sign-in
   (`claude auth login` / `codex login` / `gemini`) — inline in the terminal, or in its own window from the GUI —
   waits, and retries the message. Once per session; after that it's a clear `[auth]` error with what to do.

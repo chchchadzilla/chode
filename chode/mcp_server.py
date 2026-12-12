@@ -157,6 +157,8 @@ def _allowed(app, name, args, host):
         why = info.get("danger") or ("outside the project" if info.get("outside") else "sensitive file")
         conscience.log("danger_denied", command=str(args.get("command", ""))[:300], detail=f"{why} (hosted)")
         return False, f"{why} — do that with your own tools so the user sees it"
+    if name == "generate_image" and Path(str(args.get("path", ""))).expanduser().exists():
+        return False, "that file already exists and there is no /undo from here — pick a new file name"
     return True, ""                           # the host TUI already asked the human for this call
 
 

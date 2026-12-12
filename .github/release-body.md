@@ -32,4 +32,4 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 ## More tuna cans
 
 - 🥫 The ORDER score reads in cans. `/ship` stacks one, `/release` a six-pack. `/cans` shows the shelf.
-133 offline tests, including a fake vendor CLI that drives the bridge end to end. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+137 offline tests, including a fake vendor CLI that drives the bridge end to end. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.

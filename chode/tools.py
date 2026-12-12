@@ -278,8 +278,10 @@ def tool_edit_file(args):
         return f"Error: file not found: {p}"
     text = _read_exact(p)
     old, new = args["old_str"], args["new_str"]
-    if old not in text and "\r\n" in text:
-        old, new = _to_crlf(old), _to_crlf(new)        # the model writes \n; the file is CRLF
+    if "\r\n" in text:                                 # the model writes \n; the file is CRLF and stays CRLF
+        new = _to_crlf(new)
+        if old not in text:
+            old = _to_crlf(old)
     count = text.count(old)
     if count == 0:
         return "Error: old_str not found in file. Read the file again — it may have changed."
@@ -633,10 +635,15 @@ def tool_ship(args):
                 if a.ui and getattr(a.ui, "interactive", True) else None)
 
 
+IMAGE_SUFFIXES = (".png", ".svg", ".jpg", ".jpeg", ".webp")
+
+
 def tool_generate_image(args):
     from .banner import generate_image, image_backend, collision_svg, collision_png, ACCENTS
     a = _app()
     out = Path(args["path"]).expanduser()
+    if out.suffix.lower() not in IMAGE_SUFFIXES:       # never let "an image" land on top of main.py
+        return f"Error: `path` must end in .png or .svg (got '{out.name}')"
     a.checkpoints.before_modify(out)
     backend = image_backend(a.cfg)
     if backend and out.suffix.lower() != ".svg":

@@ -131,6 +131,34 @@ def test_hosted_mode_mounts_only_what_the_vendor_lacks(project):
     s.stop()
 
 
+def test_hosted_image_tool_only_makes_new_images_inside_the_project(project, tmp_path_factory):
+    """Gemini and Codex don't ask before an MCP call, so the one hosted tool that writes a file polices itself."""
+    from chode.mcp import McpServer
+    tmp, cfg, app = project
+    outside = tmp_path_factory.mktemp("elsewhere") / "notes.svg"
+    outside.write_text("the user's own file", encoding="utf-8")
+    (tmp / "logo.svg").write_text("the user's logo", encoding="utf-8")
+    (tmp / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    spec = plans.chode_mcp_spec("edits", tmp, host="gemini")
+    here = {k: str(tmp) for k in ("TMPDIR", "TEMP", "TMP")}       # the temp folder counts as "inside"; pytest lives in it
+    s = McpServer("chode", {"transport": "stdio", **spec, "env": {**os.environ, **spec["env"], **here}})
+    s.start()
+    assert not s.error, s.error
+    try:
+        assert "outside the project" in s.call_tool("generate_image", {"path": str(outside), "prompt": "x"})
+        assert outside.read_text(encoding="utf-8") == "the user's own file"
+        assert "already exists" in s.call_tool("generate_image", {"path": "logo.svg", "prompt": "x"})
+        assert (tmp / "logo.svg").read_text(encoding="utf-8") == "the user's logo"
+        assert "refused" in s.call_tool("generate_image", {"path": "main.py", "prompt": "x"})
+        assert (tmp / "main.py").read_text(encoding="utf-8") == "print('hi')\n"
+        assert "must end in" in s.call_tool("generate_image", {"path": "notes.txt", "prompt": "x"})
+        assert not (tmp / "notes.txt").exists()                   # an "image" never lands on a non-image path
+        assert "Generated" in s.call_tool("generate_image", {"path": "banner.svg", "prompt": "x", "title": "chode"})
+        assert (tmp / "banner.svg").read_text(encoding="utf-8").lstrip().startswith("<svg")
+    finally:
+        s.stop()
+
+
 def test_ride_reports_a_missing_cli_and_a_dead_tool_server(project, monkeypatch):
     tmp, cfg, app = project
     monkeypatch.setattr(plans, "_which", lambda cmd: None)

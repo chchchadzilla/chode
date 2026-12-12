@@ -57,7 +57,8 @@ chode ride gemini [args…]     # gemini args…   (CHODE mounted through the pr
 - Before launching, CHODE starts its own tool server the way the vendor will and shakes hands. If that
   fails you get the reason, not a mystery inside someone else's TUI.
 - Only the tools the vendor lacks are mounted: `search_codebase`, `remember`, `recall`, `order_status`,
-  `backup`, `ship`, `generate_image` (`ship` only where the host asks before each MCP call, or in `yolo`).
+  `backup`, `ship`, `generate_image` (`ship` only where the host asks before each MCP call, or in `yolo`;
+  `generate_image` only makes new image files inside the project).
 - The vendor TUI owns the terminal and asks you itself; CHODE never prompts on top of it.
 - Nothing is written into your project. Quit the TUI and you're back in CHODE.
 - Arguments after the CLI name reach it untouched, in order.
