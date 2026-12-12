@@ -314,7 +314,8 @@ def main(argv=None):
         from .order import detect_project
         start_chat(cfg, args, oneshot=about_prompt_only(detect_project()))
     elif cmd == "version":
-        print(f"CHODE {VERSION} — {TAGLINE}")
+        from . import MOTTO
+        print(f"CHODE {VERSION} — {TAGLINE}\n{MOTTO} 🥫")
     elif cmd == "fix":
         from . import lifeline, state
         from .ui import TerminalUI

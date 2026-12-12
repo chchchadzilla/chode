@@ -18,6 +18,10 @@ The coding harness that works with <i>any</i> AI, rides the subscription you alr
 
 <p align="center"><i>c'mon, don't be a chode. you can do this.</i></p>
 
+<p align="center"><b>CHODE 2 — thiccer, shorter, more tuna cans.</b><br>
+Your Claude / ChatGPT / Gemini plan now drives CHODE's tools from any folder, with CHODE's own permission prompts and <code>/undo</code>.<br>
+Errors are four lines. Hints name a command that exists on your machine. Shipping stacks 🥫.</p>
+
 ---
 
 ## What is this?
@@ -161,7 +165,8 @@ you › #we deploy from the release branch, never main    ← saved to CHODE.md
 | `/conscience` · `/ledger` | the mindful bits |
 | `/search <q>` · `/index` | local RAG |
 | `/import [folder…] [--drives]` · `/plans` · `/ride claude\|codex\|gemini` | friction removal |
-| `/fix` · `/lifeline` · `/provider keep` | repair the model connection · see the fallback ladder · keep a fallback as default |
+| `/fix` · `/why` · `/lifeline` · `/provider keep` · `/login` | repair the model connection · the full story of the last failure · the fallback ladder · keep a fallback as default · sign in a plan CLI |
+| `/cans` | your stack of tuna cans: `/ship` = 1, `/release` = a six-pack |
 | `/gui` | open the Deck |
 | `/undo` · `/diff` · `/git` · `/cost` · `/compact` · `/resume` · `/export` | session |
 | `/skills` · `/agents` · `/mcp` · `/hooks` · `/permissions` · `/config` | gear |
@@ -181,6 +186,7 @@ chode backup [list|restore N]              chode index · chode search <q>
 chode ship [msg] · chode release vX.Y.Z    chode banner [name]
 chode doctor · chode health                chode mcp-serve         CHODE as an MCP server
 chode fix                  connection doctor      chode lifeline          what can answer here
+chode why                  what's wrong + what to do, in full     chode cans     your stack 🥫
 chode skills · chode memory · chode ledger · chode conscience
 ```
 
@@ -218,11 +224,11 @@ You already pay for a frontier model. CHODE should not make you pay twice. So:
 chode setup  →  "Subscription I already pay for"  →  claude-plan
 ```
 
-Under the hood CHODE runs `claude -p … --output-format json --tools "" --mcp-config <chode>` with itself registered as the only MCP server. The model is Anthropic's, on your plan; the hands are CHODE's: its permission lanes, memory, ORDER, ledger. Codex and Gemini work the same way (`codex exec --json`, `gemini -p --output-format json`). Everything is a template in `config.json → plans.*` so if a vendor changes a flag tomorrow, you fix one line, not the program.
+Under the hood CHODE runs the vendor's CLI headless (`claude -p`, `codex exec`, `gemini -p`) with itself attached as an MCP server. The model is theirs, on your plan; the hands are CHODE's. Each tool call travels back to the CHODE session you're looking at and runs there, so a plan gets everything an API key gets: **CHODE's own permission prompt with the diff, `/undo`, skills, todos, your MCP servers, the ledger**. Your prompt goes in on stdin, never through a shell, and it works from any folder whether CHODE is pip-installed or run from a checkout.
 
-What you give up in bridge mode: interactive permission prompts inside the vendor process (they can't ask you; CHODE's MCP server asks on your terminal when one is attached, otherwise it refuses anything the mode doesn't allow). What you keep: everything else.
+An error from the CLI (signed out, usage limit, unknown model) is an error with a fix, never passed off as the model's answer. Signed out? CHODE opens the sign-in for you (`/login claude`). Everything is a template in `config.json → plans.*`; CHODE saves only what you changed, so when a vendor renames a flag the fix reaches you in the next release.
 
-Prefer their TUI? `chode ride claude` opens Claude Code with CHODE's tools and memory mounted. `chode ride codex`, `chode ride gemini` likewise.
+Prefer their TUI? `chode ride claude` opens Claude Code with CHODE's memory, search, ORDER and ship tools mounted; quit it and you're back in CHODE. `chode ride codex`, `chode ride gemini` likewise. Nothing is written into your project. `chode doctor` proves the whole chain: CLI found → runs → signed in → tool server starts.
 
 ---
 
@@ -328,14 +334,16 @@ Mechanically:
 | it says | do |
 |---|---|
 | `python: command not found` / `not recognized` | Install Python (step 1). On Windows, re-run the installer and tick "Add python.exe to PATH". Close and reopen the terminal. |
-| `chode: command not found` | `python -m chode`. Or add `~/.local/bin` (mac/linux) / `%APPDATA%\Python\Scripts` (windows) to your PATH. |
+| `chode: command not found` / `not recognized` | You started CHODE from a checkout, so there is no `chode` command: use `.\chode-start` (Windows) or `./chode-start` instead, same arguments. CHODE's own hints already say that. To get a real `chode` command: `pip install -e .` in that folder. |
 | `no API key for anthropic` | `chode setup` → *Just make it work (free)*, or paste a key, or choose local. CHODE also falls back on its own at startup. |
 | `the model didn't answer — [not_found] …` | CHODE auto-corrects model names when it can; otherwise `/models` then `/model <name>`, or just `/fix`. Vendor ids are odd: Anthropic's is `claude-opus-5-5`, not `anthropic/opus-5.5` — type whatever, CHODE normalizes it and checks the live list. |
 | `` `temperature` is deprecated for this model `` (HTTP 400) | Claude 4.7+/5.x don't take sampling settings. CHODE drops it, retries and remembers that for the model — just try again. `/sampling` shows what's sent; models that *do* take it (OpenRouter, Ollama…) still get it. |
 | it keeps saying `rate_limit` | you're out of free quota on that provider. `/lifeline` shows what else can answer; `/fix` switches for you. |
-| any connection failure | you get a full "what happened / what CHODE did / do this now / free ways out" block, specific to the error. Follow step 1. Or `chode fix`. |
+| any connection failure | four lines: what happened, the first thing to do, a free way to keep working, and where the rest is. `/why` (or `chode why`) prints the full walkthrough; `/fix` repairs it for you. |
+| `chode ride claude` gives an error | `chode doctor` — it checks the CLI is found, runs, is signed in, and that CHODE's tool server starts. A CLI you just installed needs a **new** terminal. |
+| the plan model changed a file and I want it back | `/undo` — bridged edits are checkpointed like any other. |
 | my skills are on another drive | `chode import --drives`, or `chode import <that folder>`. |
-| `claude CLI not found` | `npm i -g @anthropic-ai/claude-code && claude login` (Codex: `npm i -g @openai/codex`; Gemini: `npm i -g @google/gemini-cli`). |
+| `claude` isn't installed | `npm i -g @anthropic-ai/claude-code`, then a new terminal (Codex: `npm i -g @openai/codex`; Gemini: `npm i -g @google/gemini-cli`). No npm? `winget install OpenJS.NodeJS.LTS` first. |
 | `Could not connect to http://localhost:11434` | Start Ollama (`ollama serve`) and pull a model (`ollama pull qwen3-coder`). |
 | the intro animation looks broken | your terminal is under 76 columns or doesn't do ANSI; `chode --no-intro` or `/config intro false`. |
 | it keeps asking permission | that's `ask` mode doing its job. Press `a` to always-allow that tool for the session, `p` to allow that command prefix forever, or `/mode edits`. |

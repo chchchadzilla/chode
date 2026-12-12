@@ -64,8 +64,11 @@ Other models (OpenRouter, Ollama, Groq, Gemini, Claude ≤ 4.6) take them fine. 
 
 ## The failure block
 
-Every connection failure — in the wizard's connection test, `chode health`, and in a session — prints the same
-`lifeline.what_now` block, keyed by the error kind:
+A failure prints **four lines** (`lifeline.short_fix`): what happened, the first thing to do, a free way to keep
+working that isn't the thing that just failed, and where the rest is. The full block below is one command away:
+`/why` in a session, `chode why` from a terminal (which tests the connection first).
+
+The full walkthrough (`lifeline.what_now`), keyed by the error kind:
 
 ```
 WHAT HAPPENED                 one plain-English sentence about THIS error

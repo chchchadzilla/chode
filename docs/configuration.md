@@ -6,6 +6,10 @@ Also merged from the project: `./.chode/mcp.json` (`{"mcpServers": {...}}` or a 
 
 Set `CHODE_HOME` to relocate `~/.chode` (tests do this).
 
+`config.json` holds only what you changed. Everything else comes from the built-in defaults at load time, so a
+default that improves in a release (a plan command template, a model name) reaches you. The file is written
+atomically.
+
 | key | default | meaning |
 |---|---|---|
 | `provider` | `anthropic` | see README providers table; `*-plan` providers use the vendor CLI |
@@ -42,7 +46,7 @@ Set `CHODE_HOME` to relocate `~/.chode` (tests do this).
 | `publish.remote` | `origin` | |
 | `publish.huggingface_repo` | `""` | `user/repo` to upload on `/ship` (needs `hf` CLI) |
 | `publish.sign_off` | `""` | truthy → `--signoff` |
-| `plans.claude|codex|gemini|custom` | templates | `command`, `model_flag`, `resume_flag` with `{prompt} {model} {resume} {mcp_config} {system} {cwd}` |
+| `plans.claude|codex|gemini|custom` | templates | `command`, `model_flag`, `resume_flag` with `{model} {resume} {mcp_config} {system_file} {system} {cwd}`. No `{prompt}` in `command` → the prompt is sent on stdin (the default); with `{prompt}` it goes on argv. See [plan-bridge.md](plan-bridge.md) |
 | `gui.port` / `gui.open_browser` | 7331 / true | |
 | `banner.image_provider` | `auto` | `openai` / `gemini` / `xai` / `auto` |
 | `agents.subagent_model` / `agents.max_depth` | `""` / 2 | |
