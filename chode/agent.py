@@ -12,7 +12,7 @@ from .memory import instructions_block
 from .paths import MAX_AGENT_TURNS, MEMORY_FILENAME
 from .security import redact_secrets
 from .skills import discover_agents, discover_skills, skills_index_prompt
-from .tools import all_tool_defs, execute_tool, preview_tool, tool_def
+from .tools import all_tool_defs, execute_tool, preview_tool, shell_note, tool_def
 from .ui import SilentUI, TerminalUI, dim, yellow
 
 
@@ -22,7 +22,8 @@ def git_info():
 
     def run(cmd):
         try:
-            return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5).stdout.strip()
+            return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5, encoding="utf-8",
+                                  errors="replace", stdin=subprocess.DEVNULL).stdout.strip()
         except Exception:
             return ""
     if run("git rev-parse --is-inside-work-tree") != "true":
@@ -45,6 +46,7 @@ IDENTITY = """You are CHODE, a pragmatic agentic coding assistant running in a t
 Environment:
 - Working directory: {cwd}
 - Platform: {platform} ({machine}), Python {py}, CHODE {version}
+- The `bash` tool runs: {shell}
 - Date: {date}
 - {git}
 
@@ -67,7 +69,7 @@ def build_system_prompt(client, cfg, user_hint=""):
     a = state.app()
     a.skills = discover_skills()
     parts = [IDENTITY.format(cwd=os.getcwd(), platform=platform.system(), machine=platform.machine(),
-                             py=platform.python_version(), version=VERSION, date=time.strftime("%Y-%m-%d"),
+                             py=platform.python_version(), version=VERSION, shell=shell_note(), date=time.strftime("%Y-%m-%d"),
                              git=git_info() or "Not a git repository.")]
     mode_note = MODE_NOTES.get(cfg["mode"], "")
     if mode_note:

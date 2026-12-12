@@ -21,6 +21,28 @@ ride claude", and checked against the real, current `claude`, `codex` and `gemin
   `GEMINI.md`, and a `.gemini/settings.json` with machine paths). Nothing is written into the project any more.
 - **CLI errors shown as answers.** A usage limit, an unknown model or an error result from any of the three CLIs was
   displayed as the model's reply. They are classified errors now; an unknown model falls back to the plan's default.
+- **Windows shell tool.** It ran stock Windows PowerShell 5.1, where npm's `.ps1` shims are blocked by the execution
+  policy, `&&` is a syntax error and `>` writes UTF-16. It now uses Git Bash when Git for Windows is installed (never
+  WSL's `bash.exe`), else PowerShell with `-NonInteractive -ExecutionPolicy Bypass` and UTF-8 output, and the system
+  prompt tells the model which shell it has. `shell` in the config pins one (`bash` · `powershell` · `cmd`).
+- **A command that left a server running never returned** on Windows after its timeout, and any command could sit on
+  a hidden "Ok to proceed? (y)". Commands now run with no keyboard attached, and on timeout or Ctrl-C the whole process
+  tree is stopped and the partial output returned.
+- **Allowlist bypass (security).** In `ask` mode `git status & del notes.txt`, a second command on a new line,
+  `echo x > file`, `$(…)` and backticks were auto-approved on the allowlisted first word, and `bash_deny` never saw the
+  later commands. Every command in the line must now be allowlisted (as whole words: `cat` no longer allows
+  `catastrophe.sh`), and none may write a file or nest another command. `2>&1` and `>/dev/null` are still fine.
+- **Line endings.** `edit_file` / `write_file` rewrote every line ending in the file to the platform's (a one-word
+  edit showed the whole file as changed; shell scripts got `\r`). A file keeps the endings it has.
+- **Windows paths in the prompt.** `@src\main.py` attached a folder listing, `@C:\…` attached nothing, and a line
+  ending in `\` was swallowed as a continuation.
+- **UTF-8.** Git file names, `ollama pull` progress, hooks, `gh` and VS Code extension output were decoded with the
+  Windows code page (backups silently dropped non-ASCII file names). A `config.json` saved with a BOM (Notepad,
+  PowerShell) was discarded as unparsable; an unparsable one is now copied to `config.json.broken` before anything
+  overwrites it.
+- **`install.ps1`** printed "installed" whatever pip did, used `--user` inside a venv, needed git, accepted the
+  Microsoft Store's fake `python`, and closed the window on failure. It installs from GitHub's zip, checks each step,
+  and prints a next step that exists.
 - **npm shim parsing** could pick `node.exe` (the shim's runtime probe) as the program when it sits next to the shim
   (nvm-windows, scoop, custom prefixes).
 - **CLI not found right after installing it.** A terminal opened before the install has a stale PATH; CHODE also looks
@@ -60,7 +82,7 @@ ride claude", and checked against the real, current `claude`, `codex` and `gemin
 - MCP server: stdout is reserved for JSON-RPC (stray prints go to stderr), UTF-8 stdio, `isError` on failures,
   `instructions` in `initialize`, `--host` and `--ask-on-tty`. Standalone it no longer prompts on a terminal the host
   may be drawing on.
-- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 25 new tests.
+- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 47 new tests ( total).
 - **Sign-in when it's needed.** The first time a plan CLI says it's signed out, CHODE opens its sign-in
   (`claude auth login` / `codex login` / `gemini`) — inline in the terminal, or in its own window from the GUI —
   waits, and retries the message. Once per session; after that it's a clear `[auth]` error with what to do.

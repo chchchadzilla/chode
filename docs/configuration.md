@@ -30,7 +30,8 @@ atomically.
 | `auto_compact_tokens` | 120000 | summarize history past this context size (0 = off) |
 | `mcp_servers` | `{}` | `{"name": {"transport": "stdio", "command": "…", "args": [], "env": {}}}` or `{"url": "…", "headers": {}}`; `"disabled": true` to keep but skip |
 | `hooks` | `{}` | see [extending.md](extending.md) |
-| `name` / `theme` / `intro` / `skip_menu` / `shell` | | personalization; `shell` = `auto`/`powershell`/`cmd` on Windows |
+| `name` / `theme` / `intro` / `skip_menu` | | personalization |
+| `shell` | `auto` | Windows only: which shell the `bash` tool runs. `auto` = Git Bash if Git for Windows is installed, else PowerShell 7, else Windows PowerShell 5.1, else cmd. Pin with `bash` / `powershell` / `cmd` |
 | `memory.auto_reflect` | true | ask the model what to remember at session end |
 | `memory.inject` | 12 | how many memories to recall into the system prompt |
 | `memory.max_entries` | 2000 | per scope |

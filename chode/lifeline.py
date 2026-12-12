@@ -105,7 +105,8 @@ def ollama_pull(model, progress=None, timeout=1800):
     if not ollama_installed():
         return False, "ollama is not installed — https://ollama.com/download"
     try:
-        proc = subprocess.Popen(["ollama", "pull", model], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        proc = subprocess.Popen(["ollama", "pull", model], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace")
         t0 = time.time()
         for line in proc.stdout:
             if progress:

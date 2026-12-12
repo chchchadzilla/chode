@@ -114,7 +114,7 @@ class HookRunner:
             try:
                 proc = subprocess.run(h["command"], shell=True, input=json.dumps(payload),
                                       capture_output=True, text=True, cwd=self.cwd, env=env,
-                                      timeout=int(h.get("timeout", 20) or 20))
+                                      timeout=int(h.get("timeout", 20) or 20), encoding="utf-8", errors="replace")
             except subprocess.TimeoutExpired:
                 extra.append(f"[hook timed out: {h['command'][:60]}]")
                 continue

@@ -21,6 +21,8 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 - 🔒 **`ride codex|gemini` no longer writes your private notes into the project.**
 - 🩺 **`chode doctor` proves the chain:** CLI found → runs → signed in → tool server starts.
 - 💾 **Config saves only what you changed**, so fixed command templates actually reach you.
+- 🪟 **Windows, properly.** The shell tool uses Git Bash when you have Git (else PowerShell with the settings that make npm work), returns when a command leaves a server running, and never waits on a hidden prompt. Edits keep a file's line endings. `@src\main.py` works. `install.ps1` no longer needs git or claims success on failure.
+- 🛡️ **Allowlist hardened.** `git status & del notes.txt`, a second command on a new line, `echo x > file` and `$(…)` no longer ride through on an allowlisted first word.
 
 ## Shorter
 
@@ -31,4 +33,4 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 
 - 🥫 The ORDER score reads in cans. `/ship` stacks one, `/release` a six-pack. `/cans` shows the shelf.
 
-112 offline tests, including a fake vendor CLI that drives the bridge end to end. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+ offline tests, including a fake vendor CLI that drives the bridge end to end. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.

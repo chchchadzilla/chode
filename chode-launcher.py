@@ -42,7 +42,9 @@ def main():
         subprocess.call([sys.executable, "-m", "pip", "install"] + ([] if in_venv else ["--user"]) + ["requests"])
         if not in_venv:
             import site
-            sys.path.append(site.getusersitepackages())   # a user site created just now isn't on sys.path yet
+            site.addsitedir(site.getusersitepackages())   # a user site created just now isn't on sys.path yet
+        import importlib
+        importlib.invalidate_caches()
         try:
             import requests  # noqa: F401
         except ImportError:

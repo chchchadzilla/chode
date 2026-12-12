@@ -138,7 +138,8 @@ jobs:
 
 def _git(args, cwd, timeout=10):
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=str(cwd), timeout=timeout)
+        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=str(cwd), timeout=timeout,
+                           encoding="utf-8", errors="replace")
         return r.returncode, (r.stdout or "").strip()
     except Exception:
         return 1, ""

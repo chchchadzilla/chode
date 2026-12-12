@@ -208,7 +208,7 @@ def _deep_merge(base, override):
 
 def _read_json(path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except Exception as e:
@@ -332,9 +332,19 @@ def save_config(cfg):
 
 def _user_saved():
     try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
         return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
     except Exception:
+        # unreadable (hand-edited into invalid JSON): keep a copy before anything overwrites it — it may hold API keys
+        try:
+            keep = CONFIG_FILE.with_name(CONFIG_FILE.name + ".broken")
+            if not keep.exists():
+                keep.write_bytes(CONFIG_FILE.read_bytes())
+                secure_file(keep)
+        except Exception:
+            pass
         return {}
 
 

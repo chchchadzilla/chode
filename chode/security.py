@@ -64,23 +64,40 @@ def _first_word(cmd):
     return cmd.split()[0] if cmd else ""
 
 
+_HARMLESS_REDIRECT = re.compile(r"\d*>&\d+|\d*>>?\s*(?:/dev/null|NUL|\$null)(?![\w./\\-])", re.I)
+_SEPARATORS = re.compile(r"&&|\|\||;|\||&|\r?\n")
+_WRITES_OR_NESTS = re.compile(r">|\$\(|`|<\(")
+
+
+def command_segments(cmd):
+    """A command line split into the commands it runs. `&` (cmd.exe, background) and a newline separate
+    commands just like `&&`, `;` and `|`; `2>&1` and `>/dev/null` are not separators and not writes."""
+    return [s.strip() for s in _SEPARATORS.split(_HARMLESS_REDIRECT.sub(" ", cmd or "")) if s.strip()]
+
+
+def _starts_with_command(segment, prefix):
+    prefix = prefix.strip()
+    return bool(prefix) and (segment == prefix or segment.startswith(prefix + " "))
+
+
 def command_matches_prefix(cmd, prefixes):
-    """True if the command (or any chained segment of it) starts with an allowed prefix.
-    Chained commands (`a && b`, `a; b`, `a | b`) must have EVERY segment allowed —
-    otherwise `git status && rm -rf /` would sneak through on `git status`."""
-    segments = [s.strip() for s in re.split(r"&&|\|\||;|\|", cmd or "") if s.strip()]
+    """True only if EVERY command in the line starts with an allowed prefix (whole words: `cat` does not
+    allow `catastrophe.sh`), and none of them writes a file (`echo x > f`) or nests another command
+    (`$(…)`, backticks). Otherwise `git status & del notes.txt` would ride through on `git status`."""
+    segments = command_segments(cmd)
     if not segments:
         return False
     for seg in segments:
-        if not any(seg.startswith(p.strip()) for p in prefixes if p and p.strip()):
+        if _WRITES_OR_NESTS.search(seg):
+            return False
+        if not any(_starts_with_command(seg, p) for p in prefixes if p):
             return False
     return True
 
 
 def command_denied(cmd, deny_prefixes):
-    """Returns the matching deny prefix if any segment of the command starts with one."""
-    segments = [s.strip() for s in re.split(r"&&|\|\||;|\|", cmd or "") if s.strip()]
-    for seg in segments:
+    """Returns the matching deny prefix if any command in the line starts with one."""
+    for seg in command_segments(cmd):
         for d in deny_prefixes or []:
             if d and seg.startswith(d.strip()):
                 return d

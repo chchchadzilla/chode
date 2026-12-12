@@ -97,7 +97,7 @@ def _extra_bin_dirs():
 def _which(cmd):
     if not cmd:
         return None
-    names = (cmd, cmd + ".cmd", cmd + ".exe") if os.name == "nt" else (cmd,)
+    names = (cmd + ".exe", cmd + ".cmd", cmd) if os.name == "nt" else (cmd,)
     for cand in names:
         hit = shutil.which(cand)
         if hit:

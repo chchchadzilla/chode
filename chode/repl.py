@@ -21,7 +21,7 @@ from .tools import tool_bash, _truncate
 from .ui import (Spinner, TerminalUI, accent, accent_bold, blue, bold, cyan, dim, green, greeting, magenta, red,
                  set_title, yellow)
 
-AT_FILE_RX = re.compile(r"@([\w./~\-]+)")
+AT_FILE_RX = re.compile(r"@([\w.:/\\~\-]+)")
 
 
 class Repl:
@@ -118,7 +118,7 @@ class Repl:
                 print("  " + dim(line) + (dim("  → /order to fix") if audit["score"] < 75 else ""))
             except Exception:
                 pass
-        print(dim("  /help for commands · /gui for the browser deck · Ctrl-D or /exit to quit"))
+        print(dim("  /help for commands · /gui for the browser deck · /exit to quit"))
         print("  " + accent(greeting(cfg)) + "\n")
         set_title(f"chode · {Path.cwd().name}")
 
@@ -193,7 +193,7 @@ class Repl:
             return None
         attachments = []
         for m in AT_FILE_RX.finditer(user):
-            p = Path(m.group(1)).expanduser()
+            p = Path(m.group(1).rstrip(".,:;")).expanduser()
             if p.is_file():
                 try:
                     attachments.append(f"\n\n--- contents of {p} ---\n{_truncate(p.read_text(errors='replace', encoding='utf-8'), 15000)}")
@@ -320,7 +320,7 @@ def read_input():
     prompt = f"{accent_bold('you')} {dim('›')} "
     while True:
         line = input(prompt if not lines else f"{dim('...')} ")
-        if line.endswith("\\"):
+        if line == "\\" or line.endswith((" \\", "\t\\")):   # `C:\\dir\\` is a path, not "more to come"
             lines.append(line[:-1])
             continue
         lines.append(line)
