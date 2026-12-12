@@ -213,6 +213,8 @@ def _run_one_tool(name, args, perms, ui, hooks, cfg):
 
 def _maybe_autocompact(client, system, history, ui):
     threshold = client.cfg.get("auto_compact_tokens") or 0
+    if client.api_style == "plan":
+        return                            # the vendor CLI manages its own context; its usage is cumulative per run
     if threshold and client.last_input_tokens > threshold:
         ui.notice(f"  context is {client.last_input_tokens:,} tokens — auto-compacting…", "dim")
         compact_history(client, system, history, ui)
@@ -229,6 +231,7 @@ def compact_history(client, system, history, ui=None):
     history.clear()
     history.append({"role": "user", "content": "Context summary of our session so far:\n" + resp["content"]})
     history.append({"role": "assistant", "content": "Got it — continuing from that context.", "tool_calls": []})
+    client.reset_conversation()
     ui.notice("history compacted", "dim")
 
 

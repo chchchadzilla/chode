@@ -256,6 +256,7 @@ def handle_slash(cmd, ctx):
                 if choice.isdigit() and 1 <= int(choice) <= len(sessions[:10]):
                     history.clear()
                     history.extend(SessionStore.load(sessions[int(choice) - 1]))
+                    client.reset_conversation()
                     print(green(f"resumed session with {len(history)} messages"))
             except (EOFError, KeyboardInterrupt):
                 pass
@@ -286,6 +287,7 @@ def handle_slash(cmd, ctx):
 
     elif name == "clear":
         history.clear()
+        client.reset_conversation()
         print(dim("history cleared"))
 
     elif name == "compact":

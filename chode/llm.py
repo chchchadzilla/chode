@@ -201,6 +201,11 @@ class LLMClient:
             return self._chat_anthropic(system, messages, tools, on_text if stream else None)
         return self._chat_openai(system, messages, tools, on_text if stream else None)
 
+    def reset_conversation(self):
+        """Forget the vendor CLI's session (plan providers resume one): after /clear, /resume or a compaction
+        the next turn must not continue the old conversation."""
+        self._plan = None
+
     def _plan_login(self):
         """The plan CLI isn't signed in: open its sign-in once per provider per session. True if it worked."""
         if not self.auto_login or self.provider in self._login_tried:

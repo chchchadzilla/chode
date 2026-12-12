@@ -43,6 +43,20 @@ def guard_stdout():
     return _proto_out
 
 
+def _protocol_stdin():
+    """The protocol arrives on fd 0. Keep a private copy and point fd 0 at the null device: otherwise every
+    command CHODE starts (git, gh, hooks, a shell) inherits the host's JSON-RPC pipe — PowerShell then waits on
+    it until the timeout, and anything that reads stdin eats the host's next request."""
+    try:
+        keep = os.dup(0)
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.close(null)
+        return os.fdopen(keep, "rb")
+    except Exception:
+        return getattr(sys.stdin, "buffer", sys.stdin)
+
+
 def _send(obj):
     out = guard_stdout()
     line = json.dumps(obj) + "\n"
@@ -116,7 +130,7 @@ class _Link:
         return json.loads(raw.decode("utf-8"))
 
 
-EXPOSED = [t for t in TOOLS if t["name"] not in ("set_todos", "spawn_agent", "skill")]
+EXPOSED = [t for t in TOOLS if t["name"] not in ("set_todos", "spawn_agent", "skill", "set_config", "list_models", "test_connection")]
 
 
 def _mcp_tool(t):
@@ -148,6 +162,7 @@ def _allowed(app, name, args, host):
 
 def serve(mode="edits", host="", ask_on_tty=False):
     guard_stdout()
+    stdin = _protocol_stdin()
     ensure_home()
     cwd = os.environ.get("CHODE_MCP_CWD")
     if cwd and Path(cwd).is_dir():
@@ -160,6 +175,7 @@ def serve(mode="edits", host="", ask_on_tty=False):
             print(f"[chode] bridge link unavailable ({e}); running standalone", file=sys.stderr)
     cfg = load_config()
     cfg["mode"] = mode if mode in ("plan", "ask", "edits", "yolo") else "edits"
+    cfg.setdefault("_project_keys", []).append("mode")     # this run's lane: save_config keeps the user's own mode
     app = None
     if link is None:
         ui = TtyUI() if (ask_on_tty and not host) else SilentUI()
@@ -171,7 +187,6 @@ def serve(mode="edits", host="", ask_on_tty=False):
         app.client = LLMClient(cfg) if cfg.get("provider") and "plan" not in cfg.get("provider", "") else None
     local = _local_tools(cfg, host)
     local_names = {t["name"] for t in local}
-    stdin = getattr(sys.stdin, "buffer", sys.stdin)
     for raw in stdin:
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8", "replace")
