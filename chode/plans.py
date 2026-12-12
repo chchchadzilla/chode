@@ -251,6 +251,38 @@ def write_mcp_config(mode="edits", cwd=None, fmt="claude", host="", link=None, m
     return path
 
 
+def gemini_settings_file(spec):
+    """Gemini CLI takes MCP servers from settings files only. Write a private one (it refuses files under
+    world-writable folders such as /tmp) carrying CHODE's server plus whatever system settings already exist,
+    and return (path, env) — env points GEMINI_CLI_SYSTEM_SETTINGS_PATH at it. Nothing lands in the project."""
+    from .paths import CONFIG_DIR
+    d = CONFIG_DIR / "bridge"
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+    except Exception:
+        pass
+    settings = {}
+    existing = os.environ.get("GEMINI_CLI_SYSTEM_SETTINGS_PATH") or (
+        r"C:\ProgramData\gemini-cli\settings.json" if os.name == "nt" else
+        "/Library/Application Support/GeminiCli/settings.json" if sys.platform == "darwin" else "/etc/gemini-cli/settings.json")
+    try:
+        loaded = json.loads(Path(existing).read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            settings = loaded
+    except Exception:
+        pass
+    servers = settings.get("mcpServers") if isinstance(settings.get("mcpServers"), dict) else {}
+    settings["mcpServers"] = {**servers, "chode": {**spec, "trust": True}}    # CHODE gates its own tools
+    path = d / f"gemini-{secrets.token_hex(6)}.json"
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except Exception:
+        pass
+    return str(path), {"GEMINI_CLI_SYSTEM_SETTINGS_PATH": str(path)}
+
+
 def _toml(v):
     """A Python value as TOML (codex `-c key=value` overrides are parsed as TOML, not JSON)."""
     if isinstance(v, dict):
@@ -302,6 +334,9 @@ def mcp_selftest(spec=None, timeout=25):
     return False, "CHODE's tool server failed to start: " + (err[-1][:200] if err else f"exit code {proc.returncode}")
 
 
+_PLACEHOLDER_RX = re.compile(r"\{(\w+)\}")
+
+
 def render_command(template, **values):
     """Split a shell-ish template into argv and substitute {placeholders} token-wise,
     so prompts with quotes/newlines never get mangled by the shell."""
@@ -324,10 +359,8 @@ def render_command(template, **values):
             else:
                 argv.append(str(v))
         else:
-            for k, v in values.items():
-                if "{" + k + "}" in tok and isinstance(v, str):
-                    tok = tok.replace("{" + k + "}", v)
-            argv.append(tok)
+            argv.append(_PLACEHOLDER_RX.sub(
+                lambda m: values[m.group(1)] if isinstance(values.get(m.group(1)), str) else m.group(0), tok))
     return argv
 
 
@@ -500,11 +533,23 @@ class PlanClient:
             argv = render_command(command, prompt=prompt, model=self._model_tokens(), resume=self._resume_tokens(),
                                   mcp_config=mcp_path, system_file=system_file,
                                   system=system[:14000] if system else "", cwd=str(Path.cwd()))
+            child_env = None
             if self.key == "codex" and argv:
+                # codex's own shell stays read-only unless the user chose edits/yolo: changes go through CHODE's
+                # tools, where they are asked about and can be undone. (--full-auto is gone from codex.)
                 extra = codex_mcp_args(chode_mcp_spec(bridge_mode, link=link)) if tools else []
-                extra += {"yolo": ["--dangerously-bypass-approvals-and-sandbox"], "plan": ["-s", "read-only"]}.get(mode, ["--full-auto"])
+                if "-s" not in argv and "--sandbox" not in argv and "--dangerously-bypass-approvals-and-sandbox" not in argv:
+                    extra += {"yolo": ["--dangerously-bypass-approvals-and-sandbox"],
+                              "edits": ["-s", "workspace-write"]}.get(mode, ["-s", "read-only"])
                 at = argv.index("exec") + 1 if "exec" in argv else 1
                 argv = argv[:at] + extra + argv[at:]
+            if self.key == "gemini" and argv:
+                if tools:
+                    gpath, genv = gemini_settings_file(chode_mcp_spec(bridge_mode, link=link))
+                    tmp.append(gpath)
+                    child_env = {**os.environ, **genv}
+                if "--approval-mode" not in argv and mode in ("plan", "yolo"):
+                    argv += ["--approval-mode", mode]
             if self.key == "claude" and mode == "yolo" and "--permission-mode" not in argv:
                 argv += ["--permission-mode", "bypassPermissions"]
             if argv and _argv0(argv[0]):
@@ -517,7 +562,7 @@ class PlanClient:
             t0 = time.time()
             try:
                 proc = subprocess.run(argv, capture_output=True, text=True, timeout=3600, cwd=str(Path.cwd()),
-                                      encoding="utf-8", errors="replace",
+                                      encoding="utf-8", errors="replace", env=child_env,
                                       **({"input": prompt} if via_stdin else {"stdin": subprocess.DEVNULL}))
             except FileNotFoundError:
                 raise RuntimeError(f"could not run {argv[0]!r}")
@@ -560,13 +605,14 @@ class PlanClient:
                 res["usage_in"] = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
                 res["usage_out"] = u.get("output_tokens", 0)
                 res["cost"] = 0.0  # covered by the plan
-                if obj.get("is_error"):
-                    if looks_like_auth(res["content"]):
-                        raise PlanAuthError(f"Claude Code is not signed in: {res['content']}")
-                    res["content"] = "Claude Code reported an error:\n" + res["content"]
+                if obj.get("is_error") or str(obj.get("subtype", "")).startswith("error"):
+                    why = res["content"] or str(obj.get("subtype") or "error").replace("_", " ")
+                    if looks_like_auth(why):
+                        raise PlanAuthError(f"Claude Code is not signed in: {why}")
+                    raise RuntimeError(f"Claude Code: {why[:600]}")
                 return res
         elif self.key == "codex":
-            msgs = []
+            msgs, failed = [], ""
             for line in text.splitlines():
                 line = line.strip()
                 if not line.startswith("{"):
@@ -584,15 +630,25 @@ class PlanClient:
                     u = ev.get("usage") or {}
                     res["usage_in"] = u.get("input_tokens", 0)
                     res["usage_out"] = u.get("output_tokens", 0)
+                if ev.get("type") in ("error", "turn.failed"):
+                    failed = str(ev.get("message") or (ev.get("error") or {}).get("message") or "the turn failed")
+            if failed and not msgs:
+                if looks_like_auth(failed):
+                    raise PlanAuthError(f"codex is not signed in: {failed}")
+                raise RuntimeError(f"codex: {failed[:600]}")
             if msgs:
                 res["content"] = "\n\n".join(m for m in msgs if m)
                 res["cost"] = 0.0
                 return res
         elif self.key == "gemini":
             obj = _last_json_object(text)
+            if obj and isinstance(obj.get("error"), dict) and not obj.get("response"):
+                why = str(obj["error"].get("message") or obj["error"])
+                if obj["error"].get("code") == 41 or "auth method" in why.lower() or looks_like_auth(why):
+                    raise PlanAuthError(f"gemini is not signed in: {why[:300]}")
+                raise RuntimeError(f"gemini: {why[:600]}")
             if obj and ("response" in obj or "result" in obj):
                 res["content"] = str(obj.get("response") or obj.get("result") or "")
-                self.session_id = obj.get("session_id") or obj.get("sessionId") or self.session_id
                 stats = obj.get("stats") or {}
                 res["usage_in"] = int(stats.get("input_tokens") or stats.get("promptTokenCount") or 0)
                 res["usage_out"] = int(stats.get("output_tokens") or stats.get("candidatesTokenCount") or 0)
@@ -685,6 +741,7 @@ def ride(which, cfg, extra_args=None):
     from .agent import build_system_prompt_lite
     context = build_system_prompt_lite(cfg)[:12000]
     tmp = []
+    child_env = None
     if which == "claude":
         path = write_mcp_config(spec["args"][-1], host=which)
         fd, ctx_file = tempfile.mkstemp(prefix="chode-ctx-", suffix=".txt")
@@ -693,21 +750,13 @@ def ride(which, cfg, extra_args=None):
         tmp += [path, ctx_file]
         argv = exe + ["--mcp-config", path, "--append-system-prompt-file", ctx_file] + extra_args
     elif which == "codex":
+        # no context file: AGENTS.md is the project's (and tracked) — CHODE's memory arrives through `recall`
         argv = exe + codex_mcp_args(spec) + extra_args
-        _write_agents_hint(context)
     else:
-        # Gemini CLI reads project-level .gemini/settings.json for MCP servers
-        gdir = Path.cwd() / ".gemini"
-        gdir.mkdir(exist_ok=True)
-        sfile = gdir / "settings.json"
-        try:
-            settings = json.loads(sfile.read_text(encoding="utf-8")) if sfile.exists() else {}
-        except Exception:
-            settings = {}
-        settings.setdefault("mcpServers", {})["chode"] = spec
-        sfile.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+        gpath, genv = gemini_settings_file(spec)
+        tmp.append(gpath)
+        child_env = {**os.environ, **genv}
         argv = exe + extra_args
-        _write_agents_hint(context, name="GEMINI.md")
     conscience.log("plan_bridge", provider=which, detail="interactive ride")
     print(f"  🥫 riding {which} with {info} CHODE tools mounted — quit {which} to come back")
     old_int = None
@@ -716,7 +765,7 @@ def ride(which, cfg, extra_args=None):
             old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl-C belongs to the TUI while it runs
         except (ValueError, OSError):
             old_int = None
-        subprocess.call(argv)
+        subprocess.call(argv, env=child_env)
     except Exception as e:
         return f"could not launch {which}: {e}"
     finally:
@@ -731,18 +780,3 @@ def ride(which, cfg, extra_args=None):
             except Exception:
                 pass
     return None
-
-
-def _write_agents_hint(context, name="AGENTS.md"):
-    """Codex/Gemini read AGENTS.md/GEMINI.md — drop CHODE's context in a clearly marked
-    block (only if the file doesn't already have one)."""
-    f = Path.cwd() / name
-    marker = "<!-- chode:context -->"
-    try:
-        existing = f.read_text(encoding="utf-8") if f.exists() else ""
-        if marker in existing:
-            return
-        block = f"\n\n{marker}\n<!-- added by `chode ride`; safe to delete -->\n{context[:6000]}\n<!-- /chode:context -->\n"
-        f.write_text(existing + block, encoding="utf-8")
-    except Exception:
-        pass

@@ -41,6 +41,7 @@ class Repl:
         self.app.history = self.history
         self.app.hooks = HookRunner(cfg, session_id=self.app.session_id)
         self.turns = 0
+        self.last_error = None
 
     # ---- lifecycle ----
     def boot(self, cont=False, quiet=False):
@@ -137,8 +138,9 @@ class Repl:
             run_agent(self.client, self.perms, self.system_ref[0], self.history, ui=self.ui)
         except LLMError as e:
             from . import lifeline
-            self.ui.notice(f"\n🪢 the model didn't answer — [{e.kind}] {str(e)[:300]}", "error")
-            self.ui.notice("\n" + lifeline.what_now(self.cfg, e, in_session=True), "warn")
+            self.last_error = e
+            self.ui.notice(f"\n🪢 the model didn't answer — [{e.kind}] {' '.join(str(e).split())[:160]}", "error")
+            self.ui.notice(lifeline.short_fix(self.cfg, e, in_session=True), "warn")
             if self.history and self.history[-1]["role"] == "user":
                 self.history.pop()
         except KeyboardInterrupt:
@@ -219,6 +221,10 @@ class Repl:
             msg = autocommit(cfg=self.cfg, summary="session changes")
             if msg:
                 self.ui.notice("  " + msg, "dim")
+        from . import cans
+        if cans.session["stacked"]:
+            n = cans.session["stacked"]
+            self.ui.notice(f"  {cans.CAN} stacked {n} can{'s' if n != 1 else ''} this session — {cans.total()} on the shelf", "dim")
         user_turns = sum(1 for m in self.history if m["role"] == "user")
         if a.oneshot or user_turns < 3 or self.client.api_style == "plan":
             return

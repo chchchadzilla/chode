@@ -222,7 +222,7 @@ def ping_test(cfg, explain=True):
     bad("connection test failed", f"[{err.kind}] {str(err)[:200]}")
     if explain:
         print()
-        print("  " + lifeline.what_now(cfg, err, in_session=False).replace("\n", "\n  "))
+        print("  " + lifeline.short_fix(cfg, err, in_session=False).replace("\n", "\n  "))
         print()
     elif err.hint:
         print(dim("    → " + err.hint[:300]))

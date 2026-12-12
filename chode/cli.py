@@ -12,7 +12,7 @@ from .ui import bold, collision_intro, dim, red, set_theme, static_banner, yesno
 
 COMMANDS = ("chat", "menu", "setup", "doctor", "health", "import", "migrate", "plans", "ride", "order", "backup",
             "index", "search", "banner", "ship", "release", "gui", "mcp-serve", "skills", "memory", "ledger",
-            "conscience", "about", "version", "fix", "lifeline", "sampling", "tune")
+            "conscience", "about", "version", "fix", "lifeline", "sampling", "tune", "why", "cans")
 
 EPILOG = f"""commands:
   chat            talk to CHODE (default when piping or with -p)
@@ -32,6 +32,8 @@ EPILOG = f"""commands:
   gui             the Deck — same brain, in your browser
   mcp-serve       run CHODE as an MCP server (what the Plan Bridge uses)
   fix             the connection doctor: finds a model that answers and fixes the config for you
+  why             test the model connection; if it fails, the full walkthrough of what to do
+  cans            your stack of tuna cans (ship = 1, release = a six-pack)
   lifeline        show what CHODE can fall back to on this machine (keys · local servers · free)
   skills [add|remove] · memory [export|clear] · ledger · conscience · doctor · health
 
@@ -324,6 +326,21 @@ def main(argv=None):
         print()
         out = lifeline.run_fixer(cfg, ui=ui)
         print("\n  " + (out or "").strip().replace("\n", "\n  ") + "\n")
+    elif cmd == "why":
+        from . import lifeline
+        from .llm import LLMClient
+        from .ui import Spinner
+        client = LLMClient(cfg)
+        with Spinner("asking the model"):
+            okp, err = client.probe()
+        if okp:
+            print(f"  ✓ nothing is wrong: {client.provider} / {client.model or '(default)'} answers.")
+        else:
+            print(f"  [{err.kind}] {' '.join(str(err).split())[:300]}\n")
+            print("  " + lifeline.what_now(cfg, err, in_session=False).replace("\n", "\n  ") + "\n")
+    elif cmd == "cans":
+        from . import cans
+        print(cans.shelf())
     elif cmd == "lifeline":
         from . import lifeline
         print(bold("\n  🪢 lifeline — what can answer on this machine\n"))

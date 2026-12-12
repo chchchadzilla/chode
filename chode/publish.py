@@ -116,7 +116,8 @@ def ship(cwd=None, cfg=None, message=None, push=True, ask_model=None, confirm=No
     rc, out = git(args, cwd)
     if rc != 0:
         return f"commit failed: {out}"
-    report = [f"✓ committed on {current_branch(cwd)}: {message.splitlines()[0]}"]
+    from . import cans
+    report = [f"✓ committed on {current_branch(cwd)}: {message.splitlines()[0]}", cans.line(1, f"shipped {cwd.name}")]
     if not push:
         return "\n".join(report)
     remote = pub.get("remote", "origin")
@@ -352,6 +353,8 @@ def release(cwd=None, cfg=None, version="", notes=None, ask_model=None, confirm=
     if rc != 0:
         return "\n".join(report + [f"tag failed: {out}"])
     report.append(f"✓ tagged {tag}")
+    from . import cans
+    report.append(cans.line(cans.SIX_PACK, f"released {tag}"))
     if push:
         remote = (cfg or {}).get("publish", {}).get("remote", "origin")
         rc, out = git(["push", remote, current_branch(cwd), "--follow-tags"], cwd, timeout=300)

@@ -193,3 +193,90 @@ def test_cli_forwards_ride_and_mcp_serve_arguments_verbatim():
              ("--mode", "edits", "mcp-serve", "--host", "claude"): 2, ("chat", "ride"): None, ("import", "--yes"): None, (): None}
     for raw, want in cases.items():
         assert _passthrough_at(list(raw)) == want, raw
+
+
+def test_cli_errors_are_errors_not_answers(project):
+    """A usage limit, a bad model, a signed-out CLI: none of these may come back as "the model's reply"."""
+    tmp, cfg, app = project
+    claude = plans.PlanClient(cfg, "claude-plan")
+    with pytest.raises(RuntimeError) as ei:
+        claude._parse(json.dumps({"type": "result", "is_error": True, "session_id": "s",
+                                  "result": "There's an issue with the selected model (llama-3.3-70b). It may not exist."}), "")
+    assert "selected model" in str(ei.value) and not isinstance(ei.value, plans.PlanAuthError)
+    with pytest.raises(RuntimeError) as ei:
+        claude._parse(json.dumps({"type": "result", "subtype": "error_max_turns", "result": ""}), "")
+    assert "max turns" in str(ei.value)
+    codex = plans.PlanClient(cfg, "codex-plan")
+    lines = "\n".join(json.dumps(e) for e in [{"type": "thread.started", "thread_id": "t1"}, {"type": "turn.started"},
+                                              {"type": "error", "message": "You've hit your usage limit. Try again at 3:15 PM."},
+                                              {"type": "turn.failed", "error": {"message": "You've hit your usage limit."}}])
+    with pytest.raises(RuntimeError) as ei:
+        codex._parse(lines, "")
+    assert "usage limit" in str(ei.value)
+    gemini = plans.PlanClient(cfg, "gemini-plan")
+    with pytest.raises(plans.PlanAuthError):
+        gemini._parse(json.dumps({"session_id": "x", "error": {"type": "Error", "message": "Please set an Auth method in your settings.json", "code": 41}}), "")
+    with pytest.raises(RuntimeError) as ei:
+        gemini._parse(json.dumps({"session_id": "x", "error": {"type": "Error", "message": "Quota exceeded", "code": 429}}), "")
+    assert "Quota exceeded" in str(ei.value)
+    # and the lifeline reads them correctly
+    from chode import lifeline
+    assert lifeline.classify(None, "codex: You've hit your usage limit.") == "rate_limit"
+    assert lifeline.classify(None, "Claude Code: There's an issue with the selected model (x). It may not exist.") == "not_found"
+
+
+def test_render_command_never_resubstitutes_what_the_user_wrote():
+    argv = plans.render_command("mycli --prompt={prompt} --model={model} --dir={cwd}", prompt="what does {cwd} mean? and {model}?",
+                                model=["-m", "x"], cwd="/w")
+    assert argv == ["mycli", "--prompt=what does {cwd} mean? and {model}?", "--model={model}", "--dir=/w"]
+
+
+def test_current_cli_flags(project, monkeypatch):
+    """codex has no --full-auto any more; gemini only learns about CHODE through a settings file."""
+    tmp, cfg, app = project
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen["argv"], seen["env"], seen["input"] = argv, kw.get("env"), kw.get("input")
+        if seen["env"] and "GEMINI_CLI_SYSTEM_SETTINGS_PATH" in seen["env"]:
+            seen["settings"] = json.loads(open(seen["env"]["GEMINI_CLI_SYSTEM_SETTINGS_PATH"], encoding="utf-8").read())
+
+        class R:
+            returncode, stderr = 0, ""
+            stdout = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}) if "exec" in argv \
+                else json.dumps({"response": "ok"})
+        return R()
+    monkeypatch.setattr(plans, "_which", lambda cmd: "/fake/" + cmd if cmd else None)
+    monkeypatch.setattr(plans, "_argv0", lambda cmd: ["/fake/" + str(cmd).split("/")[-1]])
+    monkeypatch.setattr(plans.subprocess, "run", fake_run)
+    for mode, want in (("ask", ["-s", "read-only"]), ("edits", ["-s", "workspace-write"]), ("plan", ["-s", "read-only"]),
+                       ("yolo", ["--dangerously-bypass-approvals-and-sandbox"])):
+        cfg["mode"] = mode
+        assert plans.PlanClient(cfg, "codex-plan").chat("sys", [{"role": "user", "content": "hi"}])["content"] == "ok"
+        a = seen["argv"]
+        assert a[:2] == ["/fake/codex", "exec"] and "--full-auto" not in a and a[-1] == "-" and seen["input"].endswith("hi")
+        assert all(w in a for w in want) and a.index("-c") > a.index("exec")       # overrides belong to `exec`
+        assert any(x.startswith("mcp_servers.chode.env={") and " = " in x for x in a)
+    cfg["mode"] = "ask"
+    assert plans.PlanClient(cfg, "gemini-plan").chat("sys", [{"role": "user", "content": "hi"}])["content"] == "ok"
+    a = seen["argv"]
+    assert "--skip-trust" in a and a[a.index("--allowed-mcp-server-names") + 1] == "chode" and "--resume" not in a
+    server = seen["settings"]["mcpServers"]["chode"]
+    assert server["trust"] is True and server["args"][:3] == ["-m", "chode", "mcp-serve"]
+    assert not os.path.exists(seen["env"]["GEMINI_CLI_SYSTEM_SETTINGS_PATH"])       # removed after the turn
+    assert not (tmp / ".gemini").exists() and not (tmp / "AGENTS.md").exists()      # nothing written into the project
+
+
+def test_ride_never_writes_private_memory_into_the_project(project, monkeypatch):
+    from chode.paths import GLOBAL_MEMORY_FILE
+    tmp, cfg, app = project
+    GLOBAL_MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    GLOBAL_MEMORY_FILE.write_text("# private\nMy AWS account alias is acme-prod.\n", encoding="utf-8")
+    (tmp / "AGENTS.md").write_text("# House rules\nTabs.\n", encoding="utf-8")
+    monkeypatch.setattr(plans, "_argv0", lambda cmd: ["/fake/" + cmd])
+    monkeypatch.setattr(plans.subprocess, "call", lambda argv, **kw: 0)
+    for which in ("codex", "gemini"):
+        assert plans.ride(which, cfg) is None
+    assert (tmp / "AGENTS.md").read_text(encoding="utf-8") == "# House rules\nTabs.\n"
+    assert not (tmp / "GEMINI.md").exists() and not (tmp / ".gemini").exists()
+    GLOBAL_MEMORY_FILE.unlink()

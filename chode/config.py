@@ -153,10 +153,11 @@ DEFAULT_CONFIG = {
         "claude": {"command": "claude -p --output-format json --tools \"\" --strict-mcp-config --mcp-config {mcp_config} "
                               "--allowedTools mcp__chode --append-system-prompt-file {system_file} {model} {resume}",
                    "model_flag": "--model {model}", "resume_flag": "--resume {id}"},
-        "codex":  {"command": "codex exec --json --skip-git-repo-check {model} {prompt}",
+        "codex":  {"command": "codex exec --json --skip-git-repo-check {model} -",
                    "model_flag": "-m {model}", "resume_flag": ""},
-        "gemini": {"command": "gemini -p {prompt} --output-format json {model} {resume}",
-                   "model_flag": "-m {model}", "resume_flag": "--resume {id}"},
+        "gemini": {"command": "gemini -p \"Do what the message above asks.\" --output-format json --skip-trust "
+                              "--allowed-mcp-server-names chode {model}",
+                   "model_flag": "-m {model}", "resume_flag": ""},
         "custom": {"command": "", "model_flag": "", "resume_flag": ""},
     },
     "gui": {"port": 7331, "open_browser": True},

@@ -587,4 +587,5 @@ def status_line(cwd=None, cfg=None):
         b = f"backup {age:.0f}h ago"
     else:
         b = f"backup {age/24:.0f}d ago"
-    return f"ORDER {a['score']}/100 {a['label']} · {b}", a
+    from .cans import bar
+    return f"ORDER {bar(a['score'])} {a['score']}/100 {a['label']} · {b}", a

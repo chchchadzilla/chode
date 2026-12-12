@@ -226,9 +226,10 @@ def classify(status_code=None, body="", exc=None):
         return "network"
     if status_code in (401, 403):
         return "auth"
-    if status_code == 404 or ("model" in text and ("not found" in text or "does not exist" in text or "not_found" in text or "unknown model" in text or "no such model" in text)):
+    if status_code == 404 or ("model" in text and ("not found" in text or "does not exist" in text or "not_found" in text or "unknown model" in text or "no such model" in text or "may not exist" in text)):
         return "not_found"
-    if status_code == 429 or "quota" in text or "rate limit" in text or "insufficient_quota" in text or "credit" in text:
+    if (status_code == 429 or "quota" in text or "rate limit" in text or "insufficient_quota" in text or "credit" in text
+            or "usage limit" in text):
         return "rate_limit"
     if status_code is not None and status_code >= 500 or status_code == 529:
         return "overloaded"
@@ -718,7 +719,44 @@ def what_now(cfg, error=None, in_session=True):
     L.append("  reads the vendor's docs, switches provider/model, tests, and tells you what it changed. It can't see or change API keys.")
     if error is not None and getattr(error, "hint", "") and kind != "unknown":
         L.append(f"  (short version: {error.hint[:200]})")
-    return "\n".join(L)
+    from .ui import say
+    return say("\n".join(L))
+
+
+_H_WHAT, _H_DO, _H_FREE = "WHAT HAPPENED", "DO THIS NOW", "ANY OF THESE GETS YOU CODING IN UNDER 2 MINUTES"
+
+
+def _sections(text):
+    out, cur = {}, None
+    for ln in text.splitlines():
+        if ln and not ln.startswith(" ") and ln.upper() == ln:
+            cur = ln
+            out[cur] = []
+        elif cur:
+            out[cur].append(ln.strip())
+    return out
+
+
+def short_fix(cfg, error=None, in_session=True):
+    """The failure block in four lines: what happened, the first thing to do, a free way to keep working, and
+    where the rest is (`/why` in a session, `chode why` from a terminal)."""
+    s = _sections(what_now(cfg, error, in_session))
+    provider = getattr(error, "provider", "") or cfg.get("provider", "")
+    what = (s.get(_H_WHAT) or ["The model didn't answer."])[0]
+    step = re.sub(r"^1\.\s*", "", (s.get(_H_DO) or [""])[0])
+    frees = [re.sub(r"\s{2,}", " ", re.sub(r"^\d\.\s*", "", f)) for f in s.get(_H_FREE, [])]
+    free = next((f for f in frees if provider not in f.split(":", 1)[-1].split()), frees[0] if frees else "")
+    free = free.split(":", 1)[-1].split(" (")[0].strip() if free else ""
+    more = ("/fix lets CHODE repair it · /why shows the full walkthrough" if in_session
+            else "`chode fix` lets CHODE repair it · `chode why` shows the full walkthrough")
+    out = [what]
+    if step:
+        out.append(f"  → do this: {step}")
+    if free:
+        out.append(f"  → or keep working, free: {free}")
+    out.append(f"  {more}")
+    from .ui import say
+    return say("\n".join(out))
 
 
 def playbook(cfg, error=None):
