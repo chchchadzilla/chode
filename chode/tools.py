@@ -298,8 +298,9 @@ def tool_edit_file(args):
 
 # Windows PowerShell 5.1 (the only PowerShell on a stock Windows 11) refuses npm's .ps1 shims under the default
 # execution policy and writes UTF-16 from `>`; this makes it behave.
-_PS_PRELUDE = ("$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
-               "$PSDefaultParameterValues['Out-File:Encoding']='utf8'; $ProgressPreference='SilentlyContinue'; ")
+_PS_PRELUDE = ("try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}; "
+               "$OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+               "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $ProgressPreference = 'SilentlyContinue'; ")
 _GIT_BASH = None
 
 
