@@ -81,7 +81,8 @@ def _wizard(cfg):
         provider = names[idx]
         cfg["provider"] = provider
         ok("no API key needed — CHODE drives the CLI and your plan pays")
-        cfg["model"] = input(f"  model alias (optional, e.g. opus/sonnet) [{cfg.get('model') or PROVIDERS[provider][3] or 'default'}] › ").strip() or cfg.get("model", "")
+        dflt = PROVIDERS[provider][3] or "default"
+        cfg["model"] = input(f"  model alias (optional, e.g. opus/sonnet) [{dflt}] › ").strip()   # empty = the plan's default
     elif label.startswith("Local"):
         up, models = lifeline.ollama_running()
         if lifeline.ollama_installed() and up and not models:
@@ -222,7 +223,7 @@ def ping_test(cfg, explain=True):
     bad("connection test failed", f"[{err.kind}] {str(err)[:200]}")
     if explain:
         print()
-        print("  " + lifeline.what_now(cfg, err, in_session=False).replace("\n", "\n  "))
+        print("  " + lifeline.short_fix(cfg, err, in_session=False).replace("\n", "\n  "))
         print()
     elif err.hint:
         print(dim("    → " + err.hint[:300]))

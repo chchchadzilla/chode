@@ -97,7 +97,7 @@ def install_skill(source, name=""):
         if dest.exists():
             return f"error: skill '{dest.name}' already exists ({dest})"
         r = subprocess.run(["git", "clone", "--depth", "1", source, str(dest)],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             return f"git clone failed: {r.stderr.strip()[:300]}"
         return f"installed skill '{dest.name}' → {dest}"

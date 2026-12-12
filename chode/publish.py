@@ -116,7 +116,8 @@ def ship(cwd=None, cfg=None, message=None, push=True, ask_model=None, confirm=No
     rc, out = git(args, cwd)
     if rc != 0:
         return f"commit failed: {out}"
-    report = [f"✓ committed on {current_branch(cwd)}: {message.splitlines()[0]}"]
+    from . import cans
+    report = [f"✓ committed on {current_branch(cwd)}: {message.splitlines()[0]}", cans.line(1, f"shipped {cwd.name}")]
     if not push:
         return "\n".join(report)
     remote = pub.get("remote", "origin")
@@ -189,7 +190,7 @@ def create_github_repo(cwd, name, private=True, description=""):
         vis = "--private" if private else "--public"
         rc = subprocess.run([gh, "repo", "create", name, vis, "--source", str(cwd), "--remote", "origin",
                              "--description", description or f"{name} — kept in ORDER by chode"],
-                            capture_output=True, text=True, cwd=str(cwd))
+                            capture_output=True, text=True, cwd=str(cwd), encoding="utf-8", errors="replace")
         if rc.returncode == 0:
             return f"✓ created GitHub repo {name} ({'private' if private else 'public'}) via gh"
         err = (rc.stderr or rc.stdout).strip()[-300:]
@@ -218,7 +219,7 @@ def huggingface_push(cwd, repo_id, repo_type="model"):
     if not cli:
         return "huggingface: install `pip install huggingface_hub` and run `hf auth login` to enable pushes"
     args = [cli, "upload", repo_id, ".", ".", "--repo-type", repo_type, "--exclude", ".git/*", "--exclude", ".chode/*"]
-    r = subprocess.run(args, capture_output=True, text=True, cwd=str(cwd))
+    r = subprocess.run(args, capture_output=True, text=True, cwd=str(cwd), encoding="utf-8", errors="replace")
     if r.returncode == 0:
         return f"✓ uploaded to huggingface.co/{repo_id}"
     return f"huggingface upload failed: {(r.stderr or r.stdout).strip()[-300:]}"
@@ -352,6 +353,8 @@ def release(cwd=None, cfg=None, version="", notes=None, ask_model=None, confirm=
     if rc != 0:
         return "\n".join(report + [f"tag failed: {out}"])
     report.append(f"✓ tagged {tag}")
+    from . import cans
+    report.append(cans.line(cans.SIX_PACK, f"released {tag}"))
     if push:
         remote = (cfg or {}).get("publish", {}).get("remote", "origin")
         rc, out = git(["push", remote, current_branch(cwd), "--follow-tags"], cwd, timeout=300)
@@ -361,7 +364,7 @@ def release(cwd=None, cfg=None, version="", notes=None, ask_model=None, confirm=
             args = [gh, "release", "create", tag, "--title", f"{tag}", "--notes", notes]
             if draft:
                 args.append("--draft")
-            r = subprocess.run(args, capture_output=True, text=True, cwd=str(cwd))
+            r = subprocess.run(args, capture_output=True, text=True, cwd=str(cwd), encoding="utf-8", errors="replace")
             report.append("✓ GitHub release created" if r.returncode == 0 else
                           f"gh release failed: {(r.stderr or r.stdout).strip()[-200:]}")
         elif rc == 0:

@@ -38,8 +38,20 @@ def main():
         import requests  # noqa: F401
     except ImportError:
         print("CHODE needs one package. Installing it now:  pip install requests")
-        subprocess.call([sys.executable, "-m", "pip", "install", "--user", "requests"])
+        in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+        subprocess.call([sys.executable, "-m", "pip", "install"] + ([] if in_venv else ["--user"]) + ["requests"])
+        if not in_venv:
+            import site
+            site.addsitedir(site.getusersitepackages())   # a user site created just now isn't on sys.path yet
+        import importlib
+        importlib.invalidate_caches()
+        try:
+            import requests  # noqa: F401
+        except ImportError:
+            print("Could not install `requests`. Run:  " + os.path.basename(sys.executable) + " -m pip install requests   then start CHODE again.")
+            sys.exit(1)
     _splash()
+    os.environ["CHODE_LAUNCHER"] = str(HERE / "chode-launcher.py")   # hints then name a command that exists here
     sys.path.insert(0, str(HERE))
     from chode.cli import main as chode_main
     chode_main()

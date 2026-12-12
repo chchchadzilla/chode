@@ -87,18 +87,34 @@ def run_doctor(cfg):
     else:
         warn("lifeline: nothing to fall back to", "chode lifeline · a free key takes 2 minutes · or install ollama")
 
+    quiet = lambda m, d="": print(f"  {dim('·')} {m}" + (dim('  ' + d) if d else ''))   # noqa: E731
     for tool, why in (("git", "repo context, /ship, /release, skill installs"),
                       ("gh", "creates GitHub repos & releases (optional)"),
                       ("node", "many MCP servers run via npx"),
                       ("npx", "runs @modelcontextprotocol/* servers"),
-                      ("claude", "Plan Bridge: Claude Pro/Max"),
-                      ("codex", "Plan Bridge: ChatGPT Plus/Pro"),
-                      ("gemini", "Plan Bridge: Google AI Pro/Ultra"),
                       ("ffmpeg", "terminal splash-video renderer (optional)")):
         if shutil.which(tool) or shutil.which(tool + ".cmd"):
             ok(f"{tool} installed", why)
         else:
-            (warn if tool in ("git", "node", "npx") else lambda m, d="": print(f"  {dim('·')} {m}" + (dim('  ' + d) if d else '')))(f"{tool} not found", why)
+            (warn if tool in ("git", "node", "npx") else quiet)(f"{tool} not found", why)
+
+    # the Plan Bridge: for every subscription CLI that's here, prove the whole chain a ride needs
+    from .plans import PLAN_CLIS, _which, bridge_check
+    riding = None
+    for prov, (cli, label, hint) in PLAN_CLIS.items():
+        if not cli:
+            continue
+        if not _which(cli):
+            quiet(f"{cli} not found", f"Plan Bridge: {label.split(' — ')[-1]} — {hint.split('  →')[0]}")
+            continue
+        riding = cli
+        with Spinner(f"checking {cli}"):
+            rows = bridge_check(cli)
+        for good, what, detail in rows[:-1]:
+            (ok if good else warn if good is None else bad)(what, detail)
+    if riding:
+        good, what, detail = rows[-1]
+        (ok if good else bad)(what, detail)
 
     skills = discover_skills()
     if skills:

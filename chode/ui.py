@@ -48,8 +48,51 @@ def _supports_color():
 USE_COLOR = _supports_color()
 
 
+# ---- "what do I type?" ---------------------------------------------------------------------
+# Hints say `chode setup`, `chode fix`… That is only true when a `chode` command exists. Started from a
+# checkout (chode-start) there isn't one, so every hint is rewritten to what actually starts CHODE here.
+_SUBCMD_RX = re.compile(r"(?<![\w./\\~-])chode (?=(?:setup|fix|why|doctor|health|import|chat|lifeline|sampling|order|backup|plans|ride|"
+                        r"gui|skills|memory|ledger|index|search|banner|ship|release|cans|menu|version|about|-p\b|-c\b|--))")
+_RUNNER = None
+
+
+def _find_runner():
+    import shutil
+    if shutil.which("chode"):
+        return "chode"
+    launcher = os.environ.get("CHODE_LAUNCHER")
+    if launcher:
+        here = os.path.dirname(launcher)
+        try:
+            same = os.path.samefile(here, os.getcwd())
+        except OSError:
+            same = False
+        if same:
+            return ".\\chode-start" if os.name == "nt" else "./chode-start"
+        start = os.path.join(here, "chode-start")
+        return start if " " not in start else f'python "{launcher}"'
+    return "python -m chode"
+
+
+def runner():
+    """What the user types to start CHODE on this machine."""
+    global _RUNNER
+    if _RUNNER is None:
+        _RUNNER = _find_runner()
+    return _RUNNER
+
+
+def say(text):
+    """Rewrite `chode <command>` in a hint to the command that works here."""
+    text = str(text)
+    if "chode " not in text or runner() == "chode":
+        return text
+    return _SUBCMD_RX.sub(lambda m: runner() + " ", text)
+
+
 def c(code, text):
-    return f"\033[{code}m{text}\033[0m" if USE_COLOR else str(text)
+    text = say(text)
+    return f"\033[{code}m{text}\033[0m" if USE_COLOR else text
 
 
 def bold(t):      return c("1", t)

@@ -12,7 +12,7 @@ from .ui import bold, collision_intro, dim, red, set_theme, static_banner, yesno
 
 COMMANDS = ("chat", "menu", "setup", "doctor", "health", "import", "migrate", "plans", "ride", "order", "backup",
             "index", "search", "banner", "ship", "release", "gui", "mcp-serve", "skills", "memory", "ledger",
-            "conscience", "about", "version", "fix", "lifeline", "sampling", "tune")
+            "conscience", "about", "version", "fix", "lifeline", "sampling", "tune", "why", "cans")
 
 EPILOG = f"""commands:
   chat            talk to CHODE (default when piping or with -p)
@@ -32,6 +32,8 @@ EPILOG = f"""commands:
   gui             the Deck — same brain, in your browser
   mcp-serve       run CHODE as an MCP server (what the Plan Bridge uses)
   fix             the connection doctor: finds a model that answers and fixes the config for you
+  why             test the model connection; if it fails, the full walkthrough of what to do
+  cans            your stack of tuna cans (ship = 1, release = a six-pack)
   lifeline        show what CHODE can fall back to on this machine (keys · local servers · free)
   skills [add|remove] · memory [export|clear] · ledger · conscience · doctor · health
 
@@ -93,6 +95,23 @@ def run_memory_cli(cfg, argv):
         print(f"  {e['id']} {time.strftime('%m-%d', time.localtime(e.get('ts', 0)))} [{e.get('kind')}/{e.get('scope')}] {e['text'][:110]}")
 
 
+PASSTHROUGH = ("ride", "mcp-serve")
+_VALUE_FLAGS = ("-p", "--print", "--provider", "--model", "--mode", "--cwd", "--port")
+
+
+def _passthrough_at(raw):
+    """Index of a command whose arguments are forwarded verbatim, or None."""
+    for i, tok in enumerate(raw):
+        if tok in _VALUE_FLAGS:
+            continue
+        if i and raw[i - 1] in _VALUE_FLAGS:
+            continue                      # the value of a flag (`chode -p ride` is a prompt, not the command)
+        if tok.startswith("-"):
+            continue
+        return i if tok in PASSTHROUGH else None   # the first bare word is the command
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="chode", description=f"CHODE v{VERSION} — {TAGLINE}",
                                  epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -109,11 +128,22 @@ def main(argv=None):
     ap.add_argument("--cwd", help="run in this directory")
     ap.add_argument("--port", type=int, help="gui port")
     ap.add_argument("--version", action="version", version=f"CHODE {VERSION}")
-    # sub-command flags (`chode import --drives`, `chode ship --no-push`, `chode index --full`, `chode order --json` …)
-    # belong to the command, not to argparse: keep them, don't die on them
-    args, unknown = ap.parse_known_args(argv)
-    args.cmd_args = list(args.cmd_args) + list(unknown)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    cut = _passthrough_at(raw)
+    if cut is not None:
+        # `chode ride claude --resume abc`, `chode mcp-serve --host claude --mode edits`: everything after the
+        # command belongs to it, in the order it was typed
+        args = ap.parse_args(raw[:cut + 1])
+        args.cmd_args = raw[cut + 1:]
+    else:
+        # sub-command flags (`chode import --drives`, `chode ship --no-push`, `chode index --full`, `chode order --json` …)
+        # belong to the command, not to argparse: keep them, don't die on them
+        args, unknown = ap.parse_known_args(raw)
+        args.cmd_args = list(args.cmd_args) + list(unknown)
 
+    if args.command == "mcp-serve":
+        from .mcp_server import guard_stdout
+        guard_stdout()                    # stdout is the JSON-RPC stream from here on; prints go to stderr
     if args.cwd:
         os.chdir(args.cwd)
     ensure_home()
@@ -149,12 +179,14 @@ def main(argv=None):
 
     if cmd == "mcp-serve":
         from .mcp_server import serve
-        mode = cfg["mode"]
-        if "--mode" in args.cmd_args:
-            i = args.cmd_args.index("--mode")
-            if i + 1 < len(args.cmd_args):
-                mode = args.cmd_args[i + 1]
-        serve(mode=mode)
+
+        def flag(name, default=""):
+            if name in args.cmd_args:
+                i = args.cmd_args.index(name)
+                if i + 1 < len(args.cmd_args):
+                    return args.cmd_args[i + 1]
+            return default
+        serve(mode=flag("--mode", cfg["mode"]), host=flag("--host"), ask_on_tty="--ask-on-tty" in args.cmd_args)
         return
 
     if cmd == "chat":
@@ -206,7 +238,8 @@ def main(argv=None):
             return
         out = ride(args.cmd_args[0], cfg, args.cmd_args[1:])
         if out:
-            print(red(str(out)))
+            print(red("  ✗ " + str(out)))
+            sys.exit(1)
     elif cmd == "order":
         from .wizard import run_order_cli
         run_order_cli(cfg, args.cmd_args)
@@ -281,7 +314,8 @@ def main(argv=None):
         from .order import detect_project
         start_chat(cfg, args, oneshot=about_prompt_only(detect_project()))
     elif cmd == "version":
-        print(f"CHODE {VERSION} — {TAGLINE}")
+        from . import MOTTO
+        print(f"CHODE {VERSION} — {TAGLINE}\n{MOTTO} 🥫")
     elif cmd == "fix":
         from . import lifeline, state
         from .ui import TerminalUI
@@ -293,6 +327,21 @@ def main(argv=None):
         print()
         out = lifeline.run_fixer(cfg, ui=ui)
         print("\n  " + (out or "").strip().replace("\n", "\n  ") + "\n")
+    elif cmd == "why":
+        from . import lifeline
+        from .llm import LLMClient
+        from .ui import Spinner
+        client = LLMClient(cfg)
+        with Spinner("asking the model"):
+            okp, err = client.probe()
+        if okp:
+            print(f"  ✓ nothing is wrong: {client.provider} / {client.model or '(default)'} answers.")
+        else:
+            print(f"  [{err.kind}] {' '.join(str(err).split())[:300]}\n")
+            print("  " + lifeline.what_now(cfg, err, in_session=False).replace("\n", "\n  ") + "\n")
+    elif cmd == "cans":
+        from . import cans
+        print(cans.shelf())
     elif cmd == "lifeline":
         from . import lifeline
         print(bold("\n  🪢 lifeline — what can answer on this machine\n"))

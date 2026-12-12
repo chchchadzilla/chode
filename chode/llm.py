@@ -176,11 +176,11 @@ class LLMClient:
                 self._plan = PlanClient(self.cfg, self.provider)
             try:
                 try:
-                    resp = self._plan.chat(system, messages, on_text=on_text)
+                    resp = self._plan.chat(system, messages, on_text=on_text, tools=bool(tools))
                 except PlanAuthError:
                     if not self._plan_login():
                         raise
-                    resp = self._plan.chat(system, messages, on_text=on_text)
+                    resp = self._plan.chat(system, messages, on_text=on_text, tools=bool(tools))
             except PlanAuthError as e:
                 from .plans import AUTH_ARGS
                 cli = self._plan.cli or self.provider
@@ -188,13 +188,23 @@ class LLMClient:
                 raise LLMError(str(e), kind="auth", provider=self.provider,
                                hint=f"sign in with /login (or run `{cmd}` in a terminal), then try again")
             except RuntimeError as e:
-                raise LLMError(str(e), kind="network", provider=self.provider, hint=str(e))
+                from . import lifeline
+                msg = str(e)
+                kind = lifeline.classify(None, msg)
+                if kind == "unknown":
+                    kind = "network" if any(w in msg for w in ("isn't installed", "not found", "could not", "timed out")) else "bad_request"
+                raise LLMError(msg, kind=kind, provider=self.provider, model=self.model, hint=msg)
             self._track(resp.get("usage_in", 0), resp.get("usage_out", 0), cost=resp.get("cost"))
             return {"content": resp["content"], "tool_calls": []}
         stream = bool(self.cfg.get("stream", True) and on_text)
         if self.api_style == "anthropic":
             return self._chat_anthropic(system, messages, tools, on_text if stream else None)
         return self._chat_openai(system, messages, tools, on_text if stream else None)
+
+    def reset_conversation(self):
+        """Forget the vendor CLI's session (plan providers resume one): after /clear, /resume or a compaction
+        the next turn must not continue the old conversation."""
+        self._plan = None
 
     def _plan_login(self):
         """The plan CLI isn't signed in: open its sign-in once per provider per session. True if it worked."""
@@ -239,6 +249,13 @@ class LLMClient:
         new = lifeline.correct_model(self.model, available, self.provider) if available else None
         if not new or new in tried:
             new = next((m for m in MODEL_FALLBACKS.get(self.provider, []) if m not in tried and (not available or m in available)), None)
+        if not new and self.api_style == "plan" and self.cfg.get("model"):
+            # a plan CLI that doesn't know the name: its own default model is the right answer, not another provider
+            old = self.model
+            self.cfg["model"] = ""
+            self._notify(f"model '{old}' isn't available on {self.provider} → using its default"
+                         + (f" ({self.model})" if self.model else ""))
+            return True
         if not new:
             return False
         old = self.model

@@ -243,13 +243,31 @@ def tool_read_file(args):
     return _truncate(numbered + note) if numbered else "(empty file)"
 
 
+def _read_exact(p):
+    """Text exactly as stored (no newline translation), so an edit never rewrites a file's line endings."""
+    with open(p, encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
+
+
+def _write_exact(p, text):
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def _to_crlf(text):
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
 def tool_write_file(args):
     p = Path(args["path"]).expanduser()
     a = _app()
     a.checkpoints.before_modify(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     existed = p.exists()
-    p.write_text(args["content"], encoding="utf-8")
+    content = args["content"]
+    if existed and "\r\n" in _read_exact(p):
+        content = _to_crlf(content)                    # the file is CRLF: keep it CRLF
+    _write_exact(p, content)
     a.touch(p.resolve())
     return f"{'Overwrote' if existed else 'Created'} {p} ({len(args['content'].splitlines())} lines)"
 
@@ -258,8 +276,12 @@ def tool_edit_file(args):
     p = Path(args["path"]).expanduser()
     if not p.exists():
         return f"Error: file not found: {p}"
-    text = p.read_text(errors="replace", encoding="utf-8")
+    text = _read_exact(p)
     old, new = args["old_str"], args["new_str"]
+    if "\r\n" in text:                                 # the model writes \n; the file is CRLF and stays CRLF
+        new = _to_crlf(new)
+        if old not in text:
+            old = _to_crlf(old)
     count = text.count(old)
     if count == 0:
         return "Error: old_str not found in file. Read the file again — it may have changed."
@@ -267,7 +289,7 @@ def tool_edit_file(args):
         return f"Error: old_str appears {count} times; include more context to make it unique."
     a = _app()
     a.checkpoints.before_modify(p)
-    p.write_text(text.replace(old, new, 1), encoding="utf-8")
+    _write_exact(p, text.replace(old, new, 1))
     a.touch(p.resolve())
     return f"Edited {p}"
 
@@ -276,28 +298,115 @@ def tool_edit_file(args):
 # Shell
 # --------------------------------------------------------------------------
 
-def run_shell(command, timeout):
-    """POSIX: sh via shell=True. Windows: PowerShell if available (configurable), else cmd."""
+# Windows PowerShell 5.1 (the only PowerShell on a stock Windows 11) refuses npm's .ps1 shims under the default
+# execution policy and writes UTF-16 from `>`; this makes it behave.
+_PS_PRELUDE = ("try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}; "
+               "$OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+               "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $ProgressPreference = 'SilentlyContinue'; ")
+_GIT_BASH = None
+
+
+def _git_bash():
+    """Git for Windows' bash.exe — never System32\\bash.exe, which is WSL and sees a different filesystem."""
+    global _GIT_BASH
+    if _GIT_BASH is None:
+        cands = []
+        git = shutil.which("git")
+        if git:
+            here = Path(git).resolve().parent            # …\Git\cmd  or  …\Git\mingw64\bin
+            cands += [here.parent / "bin" / "bash.exe", here.parent.parent / "bin" / "bash.exe"]
+        for var, sub_dir in (("ProgramFiles", "Git"), ("ProgramFiles(x86)", "Git"), ("LOCALAPPDATA", "Programs/Git")):
+            if os.environ.get(var):
+                cands.append(Path(os.environ[var]) / sub_dir / "bin" / "bash.exe")
+        _GIT_BASH = next((str(c) for c in cands if c.is_file()), "")
+    return _GIT_BASH
+
+
+def shell_argv(command, pref="auto"):
+    """(kind, argv, via_system_shell) for running a command. Windows, in order: Git Bash (what models write
+    best, and what `git` users already have) → PowerShell 7 → Windows PowerShell 5.1 → cmd. cfg "shell" pins one."""
+    if not IS_WIN:
+        return "sh", command, True
+    if pref in ("auto", "bash") and _git_bash():
+        return "bash", [_git_bash(), "-c", command], False
+    pwsh = shutil.which("pwsh")
+    ps = pwsh or shutil.which("powershell")
+    if pref != "cmd" and ps:
+        return ("pwsh" if pwsh else "powershell"), [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                                    "-Command", _PS_PRELUDE + command], False
+    return "cmd", command, True
+
+
+SHELL_NOTES = {
+    "sh": "sh",
+    "bash": "Git Bash on Windows: bash syntax; write Windows paths as C:/Users/... (or quote them)",
+    "pwsh": "PowerShell 7 on Windows",
+    "powershell": "Windows PowerShell 5.1: chain commands with `;` (there is no `&&`); quote paths with spaces",
+    "cmd": "cmd.exe on Windows",
+}
+
+
+def shell_note():
+    """One line for the system prompt: which shell the `bash` tool really runs."""
     a = _app()
-    if IS_WIN:
-        pref = (a.cfg.get("shell", "auto") if a else "auto")
-        ps = shutil.which("pwsh") or shutil.which("powershell")
-        if pref in ("auto", "powershell") and ps:
-            return subprocess.run([ps, "-NoProfile", "-Command", command], capture_output=True, text=True,
-                                  timeout=timeout, cwd=os.getcwd(), encoding="utf-8", errors="replace")
-    return subprocess.run(command, shell=True, capture_output=True, text=True, timeout=timeout,
-                          cwd=os.getcwd(), encoding="utf-8", errors="replace")
+    return SHELL_NOTES[shell_argv("", (a.cfg.get("shell", "auto") if a else "auto"))[0]]
+
+
+class ShellResult:
+    def __init__(self, stdout, stderr, returncode, timed_out=False):
+        self.stdout, self.stderr, self.returncode, self.timed_out = stdout or "", stderr or "", returncode, timed_out
+
+
+def _kill_tree(proc):
+    """Stop the command AND what it started (a dev server's node, a test runner's workers)."""
+    try:
+        if IS_WIN:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=15)
+        else:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def run_shell(command, timeout):
+    """Run a shell command with no keyboard attached (a hidden "Ok to proceed? (y)" would hang forever) and
+    stop its whole process tree on timeout or Ctrl-C, so a command that leaves a server running still returns."""
+    a = _app()
+    kind, argv, via_shell = shell_argv(command, (a.cfg.get("shell", "auto") if a else "auto"))
+    kw = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if IS_WIN else {"start_new_session": True}
+    proc = subprocess.Popen(argv, shell=via_shell, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", cwd=os.getcwd(), **kw)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return ShellResult(out, err, proc.returncode)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=5)
+        except Exception:
+            out, err = "", ""
+        return ShellResult(out, err, proc.returncode if proc.returncode is not None else -1, timed_out=True)
+    except BaseException:
+        _kill_tree(proc)
+        raise
 
 
 def tool_bash(args):
     timeout = min(int(args.get("timeout") or 120), 600)
     try:
         proc = run_shell(args["command"], timeout)
-    except subprocess.TimeoutExpired:
-        return f"Error: command timed out after {timeout}s"
-    out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+    except OSError as e:
+        return f"Error: could not start the shell: {e}"
+    out = proc.stdout + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
     out = out.strip() or "(no output)"
-    if proc.returncode != 0:
+    if proc.timed_out:
+        out += (f"\n[timed out after {timeout}s — the command and everything it started were stopped. A server or watcher "
+                f"never finishes: have the user start it in their own terminal, or run it in the background.]")
+    elif proc.returncode != 0:
         out += f"\n[exit code: {proc.returncode}]"
     return _truncate(out)
 
@@ -526,10 +635,15 @@ def tool_ship(args):
                 if a.ui and getattr(a.ui, "interactive", True) else None)
 
 
+IMAGE_SUFFIXES = (".png", ".svg", ".jpg", ".jpeg", ".webp")
+
+
 def tool_generate_image(args):
     from .banner import generate_image, image_backend, collision_svg, collision_png, ACCENTS
     a = _app()
     out = Path(args["path"]).expanduser()
+    if out.suffix.lower() not in IMAGE_SUFFIXES:       # never let "an image" land on top of main.py
+        return f"Error: `path` must end in .png or .svg (got '{out.name}')"
     a.checkpoints.before_modify(out)
     backend = image_backend(a.cfg)
     if backend and out.suffix.lower() != ".svg":

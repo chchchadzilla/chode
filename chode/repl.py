@@ -21,7 +21,7 @@ from .tools import tool_bash, _truncate
 from .ui import (Spinner, TerminalUI, accent, accent_bold, blue, bold, cyan, dim, green, greeting, magenta, red,
                  set_title, yellow)
 
-AT_FILE_RX = re.compile(r"@([\w./~\-]+)")
+AT_FILE_RX = re.compile(r"@([\w.:/\\~\-]+)")
 
 
 class Repl:
@@ -41,6 +41,7 @@ class Repl:
         self.app.history = self.history
         self.app.hooks = HookRunner(cfg, session_id=self.app.session_id)
         self.turns = 0
+        self.last_error = None
 
     # ---- lifecycle ----
     def boot(self, cont=False, quiet=False):
@@ -117,7 +118,7 @@ class Repl:
                 print("  " + dim(line) + (dim("  → /order to fix") if audit["score"] < 75 else ""))
             except Exception:
                 pass
-        print(dim("  /help for commands · /gui for the browser deck · Ctrl-D or /exit to quit"))
+        print(dim("  /help for commands · /gui for the browser deck · /exit to quit"))
         print("  " + accent(greeting(cfg)) + "\n")
         set_title(f"chode · {Path.cwd().name}")
 
@@ -137,8 +138,9 @@ class Repl:
             run_agent(self.client, self.perms, self.system_ref[0], self.history, ui=self.ui)
         except LLMError as e:
             from . import lifeline
-            self.ui.notice(f"\n🪢 the model didn't answer — [{e.kind}] {str(e)[:300]}", "error")
-            self.ui.notice("\n" + lifeline.what_now(self.cfg, e, in_session=True), "warn")
+            self.last_error = e
+            self.ui.notice(f"\n🪢 the model didn't answer — [{e.kind}] {' '.join(str(e).split())[:160]}", "error")
+            self.ui.notice(lifeline.short_fix(self.cfg, e, in_session=True), "warn")
             if self.history and self.history[-1]["role"] == "user":
                 self.history.pop()
         except KeyboardInterrupt:
@@ -191,7 +193,7 @@ class Repl:
             return None
         attachments = []
         for m in AT_FILE_RX.finditer(user):
-            p = Path(m.group(1)).expanduser()
+            p = Path(m.group(1).rstrip(".,:;")).expanduser()
             if p.is_file():
                 try:
                     attachments.append(f"\n\n--- contents of {p} ---\n{_truncate(p.read_text(errors='replace', encoding='utf-8'), 15000)}")
@@ -219,6 +221,10 @@ class Repl:
             msg = autocommit(cfg=self.cfg, summary="session changes")
             if msg:
                 self.ui.notice("  " + msg, "dim")
+        from . import cans
+        if cans.session["stacked"]:
+            n = cans.session["stacked"]
+            self.ui.notice(f"  {cans.CAN} stacked {n} can{'s' if n != 1 else ''} this session — {cans.total()} on the shelf", "dim")
         user_turns = sum(1 for m in self.history if m["role"] == "user")
         if a.oneshot or user_turns < 3 or self.client.api_style == "plan":
             return
@@ -314,7 +320,7 @@ def read_input():
     prompt = f"{accent_bold('you')} {dim('›')} "
     while True:
         line = input(prompt if not lines else f"{dim('...')} ")
-        if line.endswith("\\"):
+        if line == "\\" or line.endswith((" \\", "\t\\")):   # `C:\\dir\\` is a path, not "more to come"
             lines.append(line[:-1])
             continue
         lines.append(line)
@@ -330,7 +336,8 @@ def start_chat(cfg, args, cont=False, oneshot=None):
             # nobody can answer a permission prompt → deny unsafe actions instead of hanging forever
             repl.ui.interactive = False
             if cfg["mode"] in ("ask", "edits"):
-                repl.ui.notice(f"  (non-interactive: actions that need approval are denied in mode '{cfg['mode']}' — use --mode yolo or --mode edits)", "dim")
+                repl.ui.notice(f"  (non-interactive: actions that need approval are denied in mode '{cfg['mode']}'"
+                               + ("" if cfg["mode"] == "yolo" else " — add --yolo to allow everything but dangerous commands") + ")", "dim")
         repl.boot(cont=cont or getattr(args, "cont", False), quiet=True)
         try:
             repl.run_turn(oneshot)

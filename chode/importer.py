@@ -875,7 +875,8 @@ def vscode_extension_list():
         if not path:
             continue
         try:
-            r = subprocess.run([path, "--list-extensions"], capture_output=True, text=True, timeout=15)
+            r = subprocess.run([path, "--list-extensions"], capture_output=True, text=True, timeout=15,
+                               encoding="utf-8", errors="replace")
             if r.returncode == 0:
                 return exe, [l.strip().lower() for l in r.stdout.splitlines() if l.strip()]
         except Exception:

@@ -63,7 +63,7 @@ def test_llm_opens_login_once_then_reports_auth(project, monkeypatch):
     calls = {"chat": 0, "login": 0}
     signed_in = [False]
 
-    def fake_chat(self, system, messages, on_text=None):
+    def fake_chat(self, system, messages, on_text=None, tools=True):
         calls["chat"] += 1
         if not signed_in[0]:
             raise PlanAuthError("Claude Code is not signed in: Not logged in")
@@ -91,23 +91,46 @@ def test_llm_opens_login_once_then_reports_auth(project, monkeypatch):
     assert calls["login"] == 1
 
 
-def test_unshim_npm_cmd(tmp_path, monkeypatch):
+# what `npm i -g` really writes on Windows (npm's cmd-shim), node.exe probe included
+NPM_SHIM = """@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\\node.exe" (
+  SET "_prog=%dp0%\\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*
+"""
+
+
+def test_npm_shim_resolves_to_the_real_program(tmp_path):
     from chode import plans
-    monkeypatch.setattr(plans.os, "name", "nt")
     exe = tmp_path / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
     exe.parent.mkdir(parents=True)
     exe.write_text("")
     shim = tmp_path / "claude.cmd"
     shim.write_text('@ECHO off\nCALL :find_dp0\n"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\n')
-    assert plans._unshim(str(shim)) == [str(exe)]
+    assert plans._parse_shim(str(shim)) == [str(exe)]
     js = tmp_path / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
     js.parent.mkdir(parents=True)
     js.write_text("")
-    (tmp_path / "node.exe").write_text("")
+    (tmp_path / "node.exe").write_text("")          # node.exe NEXT TO the shim (nvm-windows, scoop, custom prefix)
     shim2 = tmp_path / "codex.cmd"
-    shim2.write_text('"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\n')
-    assert plans._unshim(str(shim2)) == [str(tmp_path / "node.exe"), str(js)]
-    assert plans._unshim(str(tmp_path / "claude.exe")) is None
+    shim2.write_text(NPM_SHIM)
+    # must be [node, script] — never node.exe alone, which is only the shim's runtime probe
+    assert plans._parse_shim(str(shim2)) == [str(tmp_path / "node.exe"), str(js)]
+    (tmp_path / "empty.cmd").write_text("@echo off\necho hi\n")
+    assert plans._parse_shim(str(tmp_path / "empty.cmd")) is None
+    assert plans._unshim(str(shim)) is None          # not Windows here: shims are left alone
 
 
 def test_fix_signs_in_a_signed_out_plan(project, monkeypatch):

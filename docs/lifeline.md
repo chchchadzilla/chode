@@ -24,6 +24,8 @@ With `fallbacks: "auto"` (the default), in order:
 
 1. the provider you configured, if it can plausibly work (key present / server running / keyless);
 2. `last_known_good`;
+2½. **a subscription you already pay for**: `claude-plan`, `codex-plan`, `gemini-plan`, when that CLI is installed
+   *and* says it is signed in (`plan_fallback: false` turns this off);
 3. any other provider with a key in your environment or config, best first:
    anthropic → openai → gemini → xai → groq → openrouter → deepseek → mistral → cerebras → together → moonshot → huggingface;
 4. local servers that are **actually running**: Ollama (picks your best installed coder model), LM Studio, `local`;
@@ -64,8 +66,11 @@ Other models (OpenRouter, Ollama, Groq, Gemini, Claude ≤ 4.6) take them fine. 
 
 ## The failure block
 
-Every connection failure — in the wizard's connection test, `chode health`, and in a session — prints the same
-`lifeline.what_now` block, keyed by the error kind:
+A failure prints **four lines** (`lifeline.short_fix`): what happened, the first thing to do, a free way to keep
+working that isn't the thing that just failed, and where the rest is. The full block below is one command away:
+`/why` in a session, `chode why` from a terminal (which tests the connection first).
+
+The full walkthrough (`lifeline.what_now`), keyed by the error kind:
 
 ```
 WHAT HAPPENED                 one plain-English sentence about THIS error
@@ -119,6 +124,7 @@ opens the signup page for you and only asks you to paste the key.
 |---|---|---|
 | `fallbacks` | `"auto"` | `"auto"` · a list of `"provider"` / `"provider:model"` · `false` |
 | `retries` | `3` | per-request retries for network / 429 / 5xx |
+| `plan_fallback` | `true` | let the auto ladder use a signed-in subscription CLI before the free rungs |
 | `last_known_good` | `{}` | written automatically; `/provider keep` promotes the current one to default |
 | `param_quirks` | `{}` | `{"<model>": ["temperature", …]}` — settings a model rejected; written automatically, cleared with `/sampling forget` |
 | `sampling` | see [sampling.md](sampling.md) | temperature / top_p / top_k defaults + per-provider / per-model overrides |

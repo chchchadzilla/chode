@@ -5,6 +5,7 @@ Project files that also merge in: ./.chode/mcp.json (MCP servers) and
 ./.chode/permissions.json ({"allow": [...], "deny": [...]} bash prefixes).
 """
 import json
+import os
 from pathlib import Path
 
 from .paths import CONFIG_DIR, CONFIG_FILE, PROJECT_DIRNAME
@@ -146,21 +147,24 @@ DEFAULT_CONFIG = {
     "rag": {"auto_index": True, "embeddings": False, "embedding_model": "", "max_files": 4000},
     "publish": {"autocommit": "off", "remote": "origin", "huggingface_repo": "", "sign_off": ""},
     "plans": {
-        # {prompt}, {model}, {mcp_config}, {resume} are filled in by chode. {resume} expands to
-        # the resume flag + id when a session id is known (see plans.py).
-        "claude": {"command": "claude -p {prompt} --output-format json --tools \"\" --strict-mcp-config "
-                              "--mcp-config {mcp_config} --allowedTools mcp__chode__* {model} {resume}",
+        # {model}, {mcp_config}, {system_file}, {resume} are filled in by chode. {resume} expands to the resume
+        # flag + id when a session id is known (see plans.py). A template WITHOUT {prompt} gets the prompt on
+        # stdin (no quoting problems, no Windows command-line length limit); with {prompt} it goes on argv.
+        "claude": {"command": "claude -p --output-format json --tools \"\" --strict-mcp-config --mcp-config {mcp_config} "
+                              "--allowedTools mcp__chode --append-system-prompt-file {system_file} {model} {resume}",
                    "model_flag": "--model {model}", "resume_flag": "--resume {id}"},
-        "codex":  {"command": "codex exec --json --skip-git-repo-check {model} {prompt}",
+        "codex":  {"command": "codex exec --json --skip-git-repo-check {model} -",
                    "model_flag": "-m {model}", "resume_flag": ""},
-        "gemini": {"command": "gemini -p {prompt} --output-format json {model} {resume}",
-                   "model_flag": "-m {model}", "resume_flag": "--resume {id}"},
+        "gemini": {"command": "gemini -p \"Do what the message above asks.\" --output-format json --skip-trust "
+                              "--allowed-mcp-server-names chode {model}",
+                   "model_flag": "-m {model}", "resume_flag": ""},
         "custom": {"command": "", "model_flag": "", "resume_flag": ""},
     },
     "gui": {"port": 7331, "open_browser": True},
     "banner": {"image_provider": "auto"},
     "agents": {"subagent_model": "", "max_depth": 2},
     # ---- lifeline: never die on a connection error ----
+    "plan_fallback": True,          # the auto ladder may use a subscription CLI that is installed and signed in
     "fallbacks": "auto",            # "auto" = any provider with a key → local servers → keyless free; a list of
                                     # "provider" or "provider:model" strings to control the order; false = off
     "retries": 3,                   # network / 429 / 5xx retries per request (exponential backoff)
@@ -170,6 +174,28 @@ DEFAULT_CONFIG = {
 
 _NESTED = ("memory", "conscience", "order", "rag", "publish", "plans", "gui", "banner", "agents", "last_known_good",
            "param_quirks", "sampling")
+
+
+# Plan command templates shipped as defaults by 1.0.x (whitespace-normalized).
+_OLD_PLAN_COMMANDS = {
+    "claude": ('claude -p {prompt} --output-format json --tools "" --strict-mcp-config --mcp-config {mcp_config} '
+               '--allowedTools mcp__chode__* {model} {resume}',),
+    "codex": ("codex exec --json --skip-git-repo-check {model} {prompt}",),
+    "gemini": ("gemini -p {prompt} --output-format json {model} {resume}",),
+}
+_SAME = object()
+
+
+def _strip_defaults(value, default):
+    """What differs from the defaults (recursively for dicts); _SAME when nothing does."""
+    if isinstance(value, dict) and isinstance(default, dict):
+        out = {}
+        for k, v in value.items():
+            sub = _strip_defaults(v, default[k]) if k in default else v
+            if sub is not _SAME:
+                out[k] = sub
+        return out if out else _SAME
+    return _SAME if value == default else value
 
 
 def _deep_merge(base, override):
@@ -183,7 +209,7 @@ def _deep_merge(base, override):
 
 def _read_json(path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except Exception as e:
@@ -221,6 +247,12 @@ def load_config(cwd=None):
     if cfg.get("provider") not in PROVIDERS:
         print(yellow(f"warning: unknown provider '{cfg.get('provider')}' — falling back to anthropic"))
         cfg["provider"] = "anthropic"
+    # 1.x wrote its default command templates into every config file; a saved copy of an old default is not a
+    # choice the user made, so it follows the current default (which fixes them)
+    for key, olds in _OLD_PLAN_COMMANDS.items():
+        tpl = cfg.get("plans", {}).get(key)
+        if isinstance(tpl, dict) and " ".join(str(tpl.get("command", "")).split()) in olds:
+            tpl["command"] = DEFAULT_CONFIG["plans"][key]["command"]
     # legacy top-level temperature (pre-1.0.2 configs) feeds sampling.temperature
     if user and "temperature" in user and "sampling" not in user:
         cfg["sampling"]["temperature"] = user["temperature"]
@@ -267,7 +299,8 @@ def normalize_model(provider, name):
 
 
 def save_config(cfg):
-    """Persist user-level config (project-only overlays are stripped back out)."""
+    """Persist the user-level config: only what differs from the defaults, so a default that improves in a
+    later release reaches everyone who never changed it. Project-only overlays are stripped back out."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     persisted = {k: v for k, v in cfg.items() if k in DEFAULT_CONFIG}
     if cfg.get("_fallback_from"):
@@ -282,17 +315,38 @@ def save_config(cfg):
         extra = set(cfg.get(proj_key, []))
         if extra:
             persisted[key] = [x for x in persisted.get(key, []) if x not in extra]
+    user_file = _user_saved()
     for k in cfg.get("_project_keys", []):
-        # don't copy project-level overrides into the user config
-        if k in persisted and k in DEFAULT_CONFIG and not isinstance(DEFAULT_CONFIG[k], dict):
-            persisted[k] = DEFAULT_CONFIG[k] if k not in _user_saved_keys() else persisted[k]
-    CONFIG_FILE.write_text(json.dumps(persisted, indent=2), encoding="utf-8")
+        # a value that came from ./.chode/config.json belongs to the project, not to the user file
+        if k in persisted and not isinstance(DEFAULT_CONFIG.get(k), dict):
+            if k in user_file:
+                persisted[k] = user_file[k]
+            else:
+                persisted.pop(k)
+    slim = _strip_defaults(persisted, DEFAULT_CONFIG)
+    tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+    tmp.write_text(json.dumps({} if slim is _SAME else slim, indent=2), encoding="utf-8")
+    secure_file(tmp)
+    os.replace(tmp, CONFIG_FILE)          # atomic: a crash mid-write can't leave a half-written config
     secure_file(CONFIG_FILE)
 
 
-def _user_saved_keys():
-    user = _read_json(CONFIG_FILE) or {}
-    return set(user.keys())
+def _user_saved():
+    try:
+        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        # unreadable (hand-edited into invalid JSON): keep a copy before anything overwrites it — it may hold API keys
+        try:
+            keep = CONFIG_FILE.with_name(CONFIG_FILE.name + ".broken")
+            if not keep.exists():
+                keep.write_bytes(CONFIG_FILE.read_bytes())
+                secure_file(keep)
+        except Exception:
+            pass
+        return {}
 
 
 def save_project_config(cwd, data):

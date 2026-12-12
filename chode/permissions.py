@@ -11,6 +11,7 @@ from .tools import tool_def
 from .ui import cyan, dim, green, red
 
 FILE_TOOLS = {"write_file", "edit_file"}
+PATH_TOOLS = FILE_TOOLS | {"generate_image"}     # every tool that writes to the `path` it is given
 
 
 def render_diff(name, args, max_lines=80):
@@ -97,7 +98,7 @@ class Permissions:
             if info["deny"]:
                 return "deny", dict(info, reason=f"'{info['deny']}' is on the deny list")
             info["danger"] = dangerous_command(cmd)
-        if name in FILE_TOOLS:
+        if name in PATH_TOOLS:
             p = Path(args.get("path", ".")).expanduser()
             if not self.cfg.get("allow_outside_cwd") and not path_inside_cwd(p):
                 info["outside"] = str(p)

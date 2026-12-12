@@ -1,3 +1,4 @@
+# chode:allow-secrets — the fake keys below are fixtures for the secret scanner
 from chode.security import (command_denied, command_matches_prefix, dangerous_command, path_inside_cwd,
                             redact_secrets, scan_for_secrets, sensitive_path, ssrf_guard)
 

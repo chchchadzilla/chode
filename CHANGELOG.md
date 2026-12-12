@@ -3,9 +3,62 @@
 All notable changes to CHODE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-12
+
+**CHODE 2 — thiccer, shorter, more tuna cans.** The Plan Bridge was rebuilt after "it's giving errors when trying to
+ride claude", and checked against the real, current `claude`, `codex` and `gemini` CLIs.
 
 ### Fixed
+- **`ride` and the plan providers only worked from inside the CHODE checkout.** The vendor CLI was told to start
+  `python -m chode`, which fails with "No module named chode" from any other folder unless CHODE is pip-installed.
+  The launch spec now carries `PYTHONPATH`, so it starts from anywhere, installed or run from a checkout.
+- **Codex.** `--full-auto` no longer exists (codex 0.177): CHODE now passes `-s read-only` / `-s workspace-write` /
+  `--dangerously-bypass-approvals-and-sandbox`, after `exec`. The `-c mcp_servers.chode.env=…` override was JSON, which
+  codex rejects ("expected a map") — and Windows paths broke the command value; both are emitted as TOML now.
+- **Gemini.** The headless bridge never had CHODE's tools: Gemini CLI only reads MCP servers from settings files. They
+  are mounted through a private `GEMINI_CLI_SYSTEM_SETTINGS_PATH` file. `--resume <id>` was wrong (it takes an index).
+- **`ride codex` / `ride gemini` wrote your private global notes into the project** (a context block in `AGENTS.md` /
+  `GEMINI.md`, and a `.gemini/settings.json` with machine paths). Nothing is written into the project any more.
+- **CLI errors shown as answers.** A usage limit, an unknown model or an error result from any of the three CLIs was
+  displayed as the model's reply. They are classified errors now; an unknown model falls back to the plan's default.
+- **Windows shell tool.** It ran stock Windows PowerShell 5.1, where npm's `.ps1` shims are blocked by the execution
+  policy, `&&` is a syntax error and `>` writes UTF-16. It now uses Git Bash when Git for Windows is installed (never
+  WSL's `bash.exe`), else PowerShell with `-NonInteractive -ExecutionPolicy Bypass` and UTF-8 output, and the system
+  prompt tells the model which shell it has. `shell` in the config pins one (`bash` · `powershell` · `cmd`).
+- **A command that left a server running never returned** on Windows after its timeout, and any command could sit on
+  a hidden "Ok to proceed? (y)". Commands now run with no keyboard attached, and on timeout or Ctrl-C the whole process
+  tree is stopped and the partial output returned.
+- **Allowlist bypass (security).** In `ask` mode `git status & del notes.txt`, a second command on a new line,
+  `echo x > file`, `$(…)` and backticks were auto-approved on the allowlisted first word, and `bash_deny` never saw the
+  later commands. Every command in the line must now be allowlisted (as whole words: `cat` no longer allows
+  `catastrophe.sh`), and none may write a file or nest another command. `2>&1` and `>/dev/null` are still fine.
+- **Line endings.** `edit_file` / `write_file` rewrote every line ending in the file to the platform's (a one-word
+  edit showed the whole file as changed; shell scripts got `\r`). A file keeps the endings it has, including the
+  lines an edit adds.
+- **`generate_image` stays in its lane.** It writes image files only (`.png`, `.svg`, `.jpg`, `.webp`), and a path
+  outside the project or in a sensitive folder is flagged like any other write. During a ride it never overwrites an
+  existing file, because Gemini and Codex don't ask before an MCP call and there is no `/undo` from there.
+- **Windows paths in the prompt.** `@src\main.py` attached a folder listing, `@C:\…` attached nothing, and a line
+  ending in `\` was swallowed as a continuation.
+- **UTF-8.** Git file names, `ollama pull` progress, hooks, `gh` and VS Code extension output were decoded with the
+  Windows code page (backups silently dropped non-ASCII file names). A `config.json` saved with a BOM (Notepad,
+  PowerShell) was discarded as unparsable; an unparsable one is now copied to `config.json.broken` before anything
+  overwrites it.
+- **`install.ps1`** printed "installed" whatever pip did, used `--user` inside a venv, needed git, accepted the
+  Microsoft Store's fake `python`, and closed the window on failure. It installs from GitHub's zip, checks each step,
+  and prints a next step that exists.
+- **npm shim parsing** could pick `node.exe` (the shim's runtime probe) as the program when it sits next to the shim
+  (nvm-windows, scoop, custom prefixes).
+- **CLI not found right after installing it.** A terminal opened before the install has a stale PATH; CHODE also looks
+  in `%APPDATA%\npm`, `~/.local/bin`, `~/.claude/local` and friends.
+- **`chode ride claude --resume X`** reached the CLI as `X --resume` (argument order was scrambled); `ride` and
+  `mcp-serve` arguments are forwarded verbatim.
+- **Templates never updated.** 1.x saved a full copy of the defaults into every `config.json`, pinning users to old
+  command templates. CHODE now saves only what differs from the defaults (atomically), and a saved copy of a 1.x
+  default template follows the current default.
+- `"{cwd}"` (or any placeholder name) typed in a prompt was substituted by a custom template; each token is
+  substituted once now. `chode-start.bat` ignored an active venv (`py -3`); the launcher's `pip install --user requests`
+  failed inside a venv. `claude -p` waited 3 s for stdin on every bridged turn.
 - **Plan Bridge on Windows.** npm installs `claude`/`codex`/`gemini` as `.cmd` shims; CHODE's multi-line prompt went
   through `cmd.exe` and died with "The syntax of the command is incorrect." CHODE now reads the shim and runs the real
   program (`bin\claude.exe`, or `node <script>`) directly — for the bridge, sign-in, and `/ride`.
@@ -13,6 +66,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](
   `is_error` result; CHODE used to show that as the model's reply, so nothing fixed it. It is now an `auth` error.
 
 ### Added
+- **The link: bridged tools run in your CHODE session.** A plan model's tool calls come back over a localhost socket
+  and run through the normal pipeline — hooks, the permission prompt in CHODE's own UI (terminal or Deck) with the diff,
+  checkpoints, redaction, tool cards. On a plan you now get `/undo`, skills, todos and your own MCP servers' tools.
+  Before, the MCP child prompted on the terminal behind the spinner and bridged edits could not be undone.
+- **Prompt on stdin, system prompt in a file.** Nothing you type meets a shell, a quoting rule, or Windows' 32,767-character
+  command-line limit. Templates that still use `{prompt}` work and are length-checked.
+- **`chode ride` grew up.** It self-tests CHODE's tool server before launching and says exactly what is wrong; mounts only
+  the tools the vendor TUI lacks (memory, search, ORDER, backup, ship, images) in a hosted mode that never prompts on the
+  TUI's terminal; and returns to CHODE when you quit.
+- **Zero-config prefers your plan.** With nothing configured, CHODE uses a subscription CLI that is installed and signed
+  in before it reaches for a free model (`plan_fallback: false` to opt out). The first-run menu says "press Enter to
+  start coding" instead of sending you to the setup wizard.
+- **`chode doctor` proves the bridge** per installed CLI: found (and what really runs behind an npm shim) → runs →
+  signed in → tool server starts from any folder.
+- **Shorter failures.** A connection failure prints four lines: what happened, the first thing to do, a free way to keep
+  working, where the rest is. `/why` and `chode why` give the full walkthrough.
+- **Hints you can type.** Started from a checkout there is no `chode` command; every hint (`chode setup`, `chode fix`…)
+  is rewritten to what starts CHODE on this machine (`.\chode-start setup`).
+- **More tuna cans.** The ORDER score reads in cans (🥫🥫🥫🥫🥫 is a full shelf). `/ship` stacks a can, `/release` a
+  six-pack; `/cans` and `chode cans` show the stack.
+- MCP server: stdout is reserved for JSON-RPC (stray prints go to stderr), UTF-8 stdio, `isError` on failures,
+  `instructions` in `initialize`, `--host` and `--ask-on-tty`. Standalone it no longer prompts on a terminal the host
+  may be drawing on.
+- Tests: a fake vendor CLI (`tests/fake_cli.py`) drives the bridge end to end offline; 51 new tests (137 total).
 - **Sign-in when it's needed.** The first time a plan CLI says it's signed out, CHODE opens its sign-in
   (`claude auth login` / `codex login` / `gemini`) — inline in the terminal, or in its own window from the GUI —
   waits, and retries the message. Once per session; after that it's a clear `[auth]` error with what to do.

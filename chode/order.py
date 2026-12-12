@@ -138,7 +138,8 @@ jobs:
 
 def _git(args, cwd, timeout=10):
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=str(cwd), timeout=timeout)
+        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=str(cwd), timeout=timeout,
+                           encoding="utf-8", errors="replace")
         return r.returncode, (r.stdout or "").strip()
     except Exception:
         return 1, ""
@@ -261,7 +262,10 @@ def audit(cwd=None):
                 continue
             try:
                 if p.is_file() and p.stat().st_size < 400_000:
-                    hits = scan_for_secrets(p.read_text(errors="replace", encoding="utf-8"), max_hits=2)
+                    text = p.read_text(errors="replace", encoding="utf-8")
+                    if "chode:allow-secrets" in text:
+                        continue          # a fixture that is SUPPOSED to look like a secret says so (like gitleaks:allow)
+                    hits = scan_for_secrets(text, max_hits=2)
                     if hits:
                         secret_hits.append(f"{rel} ({hits[0][0]})")
             except Exception:
@@ -587,4 +591,5 @@ def status_line(cwd=None, cfg=None):
         b = f"backup {age:.0f}h ago"
     else:
         b = f"backup {age/24:.0f}d ago"
-    return f"ORDER {a['score']}/100 {a['label']} · {b}", a
+    from .cans import bar
+    return f"ORDER {bar(a['score'])} {a['score']}/100 {a['label']} · {b}", a

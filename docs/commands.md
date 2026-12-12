@@ -21,14 +21,21 @@
 | `/provider [name] [model]` | switch provider (and optionally model — verified the same way) |
 | `/sampling [edit]` | what's sent to this model (temperature · top_p · top_k) and why; `edit` opens the submenu. `/sampling <param> <value\|default> [global\|provider\|model\|<key>]`, `/sampling reset [scope]`, `/sampling forget [model]` — see [sampling.md](sampling.md) |
 | `/plans` | detect installed plan CLIs; offer to switch |
-| `/ride claude\|codex\|gemini [args]` | open the vendor TUI with CHODE mounted via MCP |
+| `/ride claude\|codex\|gemini [args]` | open the vendor TUI with CHODE's memory/search/ORDER/ship tools mounted; quit it to come back. Args reach the CLI untouched |
 
 ### Lifeline
 | command | |
 |---|---|
 | `/fix` | run the connection doctor: finds a model that answers, fixes provider/model, explains |
+| `/why` | the full walkthrough for the last connection failure (failures themselves print four lines) |
+| `/login [claude\|codex\|gemini]` | sign a subscription CLI in |
 | `/lifeline` (alias `/fallbacks`) | what can answer on this machine and the fallback order |
 | `/provider keep` | make the current session fallback your saved default |
+
+### Cans
+| command | |
+|---|---|
+| `/cans` | your stack of tuna cans. `/ship` stacks one, `/release` a six-pack; the ORDER score reads in cans (five is a full shelf) |
 
 ### Memory & mindfulness
 | command | |
@@ -113,8 +120,9 @@ chode [command] [args] [-p PROMPT] [-c] [--provider P] [--model M] [--mode MODE]
 | `index [--full]` · `search <q>` | RAG |
 | `banner [name]` · `ship [msg] [--no-push] [--force]` · `release vX.Y.Z [--draft]` | publish |
 | `gui [--port N]` | the Deck |
-| `mcp-serve [--mode M]` | run CHODE as an MCP server on stdio |
-| `fix` · `lifeline` | connection doctor · fallback ladder |
+| `mcp-serve [--mode M] [--host claude\|codex\|gemini] [--ask-on-tty]` | run CHODE as an MCP server on stdio (`--host` is what `ride` uses: no prompting, only the tools the vendor lacks) |
+| `fix` · `why` · `lifeline` | connection doctor · test the connection and explain a failure in full · fallback ladder |
+| `cans` | the stack |
 | `skills [add\|remove …]` · `memory [export\|clear\|add …]` · `ledger [n]` · `conscience` · `about` · `version` | |
 
 Exit code of `chode health` is 0 when healthy, 1 otherwise (handy in scripts).

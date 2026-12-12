@@ -38,7 +38,8 @@ HELP = """
   {h}Brain{r}       /index   /search <query>   /skills [add <dir|url>]   /agents   /mcp [reload]   /hooks   /plans
   {h}Session{r}     /undo   /resume   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
   {h}Apps{r}        /gui   /ride claude|codex|gemini   /import [path…] [--drives]   /doctor   /theme [color]   /intro   /help   /exit
-  {h}Lifeline{r}    /fix (repair the model connection)   /login [claude|codex|gemini]   /lifeline (what CHODE falls back to)   /provider keep
+  {h}Lifeline{r}    /fix (repair the model connection)   /why (what went wrong, in full)   /login [claude|codex|gemini]   /lifeline   /provider keep
+  {h}Cans{r}        /cans (your stack: /ship = 1 can, /release = a six-pack)
 """
 
 
@@ -154,6 +155,19 @@ def handle_slash(cmd, ctx):
             client._plan = None
             client._login_tried.discard(prov)
 
+    elif name == "why":
+        from . import lifeline
+        err = getattr(ctx, "last_error", None)
+        if err is None:
+            print(dim("  nothing has failed this session. `/fix` checks the model connection; `/doctor` checks everything else."))
+        else:
+            print(f"  [{err.kind}] {' '.join(str(err).split())[:300]}\n")
+            print("  " + lifeline.what_now(cfg, err, in_session=True).replace("\n", "\n  "))
+
+    elif name == "cans":
+        from . import cans
+        print(cans.shelf())
+
     elif name in ("fix", "lifeline", "fallbacks"):
         from . import lifeline
         if name == "fix":
@@ -242,6 +256,7 @@ def handle_slash(cmd, ctx):
                 if choice.isdigit() and 1 <= int(choice) <= len(sessions[:10]):
                     history.clear()
                     history.extend(SessionStore.load(sessions[int(choice) - 1]))
+                    client.reset_conversation()
                     print(green(f"resumed session with {len(history)} messages"))
             except (EOFError, KeyboardInterrupt):
                 pass
@@ -272,6 +287,7 @@ def handle_slash(cmd, ctx):
 
     elif name == "clear":
         history.clear()
+        client.reset_conversation()
         print(dim("history cleared"))
 
     elif name == "compact":
@@ -459,7 +475,9 @@ def handle_slash(cmd, ctx):
         else:
             out = ride(rest[0], cfg, rest[1:])
             if out:
-                print(yellow(out))
+                print(red("  ✗ " + str(out)))
+            else:
+                print(dim("  back in CHODE"))
 
     elif name == "gui":
         print(dim("  launching the GUI in your browser — Ctrl-C there to come back"))
@@ -542,4 +560,4 @@ SLASH_NAMES = ["/help", "/mode", "/model", "/models", "/provider", "/skills", "/
                "/config", "/permissions", "/cost", "/clear", "/compact", "/init", "/memory", "/remember", "/memories",
                "/forget", "/conscience", "/ledger", "/status", "/order", "/about", "/tidy", "/backup", "/ship", "/release",
                "/banner", "/index", "/search", "/import", "/plans", "/ride", "/gui", "/doctor", "/diff", "/git", "/theme",
-               "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/exit"]
+               "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/exit"]

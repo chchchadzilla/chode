@@ -99,7 +99,7 @@ def _menu_numbered(cfg, args):
     while True:
         print(bold("  CHODE") + dim(f"  v{VERSION} · {cfg['provider']} · {resolve_model(cfg)} · mode {cfg['mode']}"))
         if first_run:
-            print(yellow("  first run detected — start with Setup (4)"))
+            print(yellow("  first run: press Enter to start coding right now on a free model. Setup is optional (your own model, plan or key)."))
         print()
         for i, (icon, label, desc, _) in enumerate(MENU_ITEMS, 1):
             print(f"    {bold(f'{i:2d}.')} {icon} {label:<22} {dim(desc)}")
@@ -137,6 +137,9 @@ def _menu_row(item, selected, width=56):
 def _draw_menu(sel, top_row, cfg, first=False, q=""):
     lines = [""]
     lines.append("  " + accent(greeting(cfg)))
+    if not CONFIG_FILE.exists():
+        # zero-config works: the lifeline picks whatever can answer. Don't send a newcomer through ten questions first.
+        lines.append("  " + yellow("first run: Enter starts coding now on a free model · Setup is optional"))
     lines.append("  " + dim("─" * 58))
     for i, item in enumerate(MENU_ITEMS):
         lines.append("  " + _menu_row(item, i == sel))
