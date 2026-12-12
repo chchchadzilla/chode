@@ -17,6 +17,7 @@ this checkout so it works from any folder, pip-installed or not.
 import hmac
 import json
 import os
+import queue
 import re
 import secrets
 import shlex
@@ -372,12 +373,17 @@ class BridgeLink:
     """A localhost socket the MCP server (a grandchild process, started by the vendor CLI) calls back on.
     Each tool call runs through agent._run_one_tool in this process, so a plan provider gets exactly what an
     API provider gets: hooks, the permission prompt in CHODE's own UI (terminal or Deck) with diffs and
-    "always", checkpoints for /undo, secret redaction, tool cards. One call at a time."""
+    "always", checkpoints for /undo, secret redaction, tool cards.
+
+    Socket threads never touch the UI or the tools: they queue the call and wait. The thread that owns the
+    turn runs it from pump(), one at a time — so a prompt is read where every other prompt is read, and
+    Ctrl-C during one interrupts the turn instead of leaving a stray reader on stdin."""
 
     def __init__(self):
         self.token = secrets.token_hex(16)
         self.calls = 0
-        self._lock = threading.Lock()
+        self._queue = queue.Queue()
+        self._closed = False
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.bind(("127.0.0.1", 0))
         self._srv.listen(8)
@@ -388,10 +394,18 @@ class BridgeLink:
         return {"CHODE_LINK": f"127.0.0.1:{self.port}", "CHODE_LINK_TOKEN": self.token}
 
     def close(self):
+        self._closed = True
         try:
             self._srv.close()
         except Exception:
             pass
+        while True:                          # nobody will run these any more: answer them so their threads end
+            try:
+                _, _, box, done = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            box["reply"] = {"text": "Error: the CHODE turn ended before this tool could run.", "error": True}
+            done.set()
 
     def _accept(self):
         while True:
@@ -409,7 +423,7 @@ class BridgeLink:
                     msg = json.loads(raw.decode("utf-8"))
                 except Exception:
                     continue
-                if not hmac.compare_digest(str(msg.get("token", "")), self.token):
+                if not isinstance(msg, dict) or not hmac.compare_digest(str(msg.get("token", "")), self.token):
                     break
                 try:
                     reply = self._handle(msg)
@@ -426,33 +440,103 @@ class BridgeLink:
                 pass
 
     def _handle(self, msg):
-        from . import state
         from .tools import all_tool_defs
-        a = state.app()
         kind = msg.get("type")
         if kind == "tools":
             return {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["input_schema"]}
                               for t in all_tool_defs() if t["name"] not in BRIDGE_HIDDEN]}
         if kind == "call":
             name, args = str(msg.get("name", "")), msg.get("args") if isinstance(msg.get("args"), dict) else {}
-            if a is None or name in BRIDGE_HIDDEN:
-                return {"text": f"Error: unknown tool '{name}'", "error": True}
-            from .agent import _run_one_tool
-            from .ui import Spinner
-            if a.perms is None:
-                from .permissions import Permissions
-                a.perms = Permissions(a.cfg, a.ui)
-            with self._lock:
-                Spinner.stop_current()
-                self.calls += 1
-                text = _run_one_tool(name, args, a.perms, a.ui, a.hooks, a.cfg)
-            return {"text": text, "error": text.startswith(("Error", "User denied", "Blocked by"))}
+            if self._closed:
+                return {"text": "Error: the CHODE turn has ended.", "error": True}
+            box, done = {}, threading.Event()
+            self._queue.put((name, args, box, done))
+            done.wait()
+            return box.get("reply") or {"text": "Error: no reply", "error": True}
         return {}
+
+    def pump(self, timeout=0.1):
+        """Run at most one queued tool call on the calling thread. Returns True if one ran."""
+        try:
+            name, args, box, done = self._queue.get(timeout=timeout)
+        except queue.Empty:
+            return False
+        try:
+            box["reply"] = self._run(name, args)
+        except BaseException as e:           # incl. KeyboardInterrupt at a permission prompt: answer, then let it rise
+            box["reply"] = {"text": f"Error: {type(e).__name__}: {e}" if str(e) else "Interrupted by the user.", "error": True}
+            done.set()
+            raise
+        done.set()
+        return True
+
+    def _run(self, name, args):
+        from . import state
+        a = state.app()
+        if a is None or name in BRIDGE_HIDDEN:
+            return {"text": f"Error: unknown tool '{name}'", "error": True}
+        from .agent import _run_one_tool
+        from .ui import Spinner
+        if a.perms is None:
+            from .permissions import Permissions
+            a.perms = Permissions(a.cfg, a.ui)
+        Spinner.stop_current()
+        self.calls += 1
+        text = _run_one_tool(name, args, a.perms, a.ui, a.hooks, a.cfg)
+        return {"text": text, "error": text.startswith(("Error", "User denied", "Blocked by"))}
 
 
 # --------------------------------------------------------------------------
 # Plan providers (headless)
 # --------------------------------------------------------------------------
+
+class _Done:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode, self.stdout, self.stderr = returncode, stdout or "", stderr or ""
+
+
+def _run_cli(argv, stdin_text, env, link, name, timeout=3600):
+    """Run the vendor CLI to completion. Its output is collected on a helper thread while THIS thread serves
+    the tool calls it makes through the link. Ctrl-C (or the hour running out) stops the CLI."""
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                cwd=str(Path.cwd()), env=env)
+    except FileNotFoundError:
+        raise RuntimeError(f"could not run {argv[0]!r}")
+    except OSError as e:
+        raise RuntimeError(f"could not start {name}: {e}")
+    box = {}
+
+    def collect():
+        try:
+            box["out"], box["err"] = proc.communicate(stdin_text)
+        except Exception as e:
+            box["out"], box["err"] = "", str(e)
+    t = threading.Thread(target=collect, daemon=True)
+    t.start()
+    deadline = time.time() + timeout
+    try:
+        while t.is_alive():
+            if link is not None:
+                link.pump(0.1)
+            else:
+                t.join(0.2)
+            if time.time() > deadline:
+                raise subprocess.TimeoutExpired(argv, timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        t.join(10)
+        raise RuntimeError("plan bridge timed out after 1h")
+    except BaseException:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        t.join(10)
+        raise
+    return _Done(proc.returncode, box.get("out"), box.get("err"))
+
 
 class PlanClient:
     def __init__(self, cfg, provider):
@@ -560,16 +644,7 @@ class PlanClient:
                                    f"or /compact the conversation.")
             conscience.log("plan_bridge", provider=self.provider, detail=" ".join(argv[:2]))
             t0 = time.time()
-            try:
-                proc = subprocess.run(argv, capture_output=True, text=True, timeout=3600, cwd=str(Path.cwd()),
-                                      encoding="utf-8", errors="replace", env=child_env,
-                                      **({"input": prompt} if via_stdin else {"stdin": subprocess.DEVNULL}))
-            except FileNotFoundError:
-                raise RuntimeError(f"could not run {argv[0]!r}")
-            except OSError as e:
-                raise RuntimeError(f"could not start {self.cli or argv[0]}: {e}")
-            except subprocess.TimeoutExpired:
-                raise RuntimeError("plan bridge timed out after 1h")
+            proc = _run_cli(argv, prompt if via_stdin else None, child_env, link, self.cli or argv[0])
         finally:
             if link:
                 link.close()

@@ -236,19 +236,16 @@ def test_current_cli_flags(project, monkeypatch):
     tmp, cfg, app = project
     seen = {}
 
-    def fake_run(argv, **kw):
-        seen["argv"], seen["env"], seen["input"] = argv, kw.get("env"), kw.get("input")
-        if seen["env"] and "GEMINI_CLI_SYSTEM_SETTINGS_PATH" in seen["env"]:
-            seen["settings"] = json.loads(open(seen["env"]["GEMINI_CLI_SYSTEM_SETTINGS_PATH"], encoding="utf-8").read())
-
-        class R:
-            returncode, stderr = 0, ""
-            stdout = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}) if "exec" in argv \
-                else json.dumps({"response": "ok"})
-        return R()
+    def fake_run(argv, stdin_text, env, link, name, timeout=3600):
+        seen["argv"], seen["env"], seen["input"] = argv, env, stdin_text
+        if env and "GEMINI_CLI_SYSTEM_SETTINGS_PATH" in env:
+            seen["settings"] = json.loads(open(env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"], encoding="utf-8").read())
+        out = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}) if "exec" in argv \
+            else json.dumps({"response": "ok"})
+        return plans._Done(0, out, "")
     monkeypatch.setattr(plans, "_which", lambda cmd: "/fake/" + cmd if cmd else None)
     monkeypatch.setattr(plans, "_argv0", lambda cmd: ["/fake/" + str(cmd).split("/")[-1]])
-    monkeypatch.setattr(plans.subprocess, "run", fake_run)
+    monkeypatch.setattr(plans, "_run_cli", fake_run)
     for mode, want in (("ask", ["-s", "read-only"]), ("edits", ["-s", "workspace-write"]), ("plan", ["-s", "read-only"]),
                        ("yolo", ["--dangerously-bypass-approvals-and-sandbox"])):
         cfg["mode"] = mode
@@ -280,3 +277,33 @@ def test_ride_never_writes_private_memory_into_the_project(project, monkeypatch)
     assert (tmp / "AGENTS.md").read_text(encoding="utf-8") == "# House rules\nTabs.\n"
     assert not (tmp / "GEMINI.md").exists() and not (tmp / ".gemini").exists()
     GLOBAL_MEMORY_FILE.unlink()
+
+
+def test_bridged_tools_run_on_the_turns_own_thread(fake_claude, monkeypatch):
+    """Tool calls are queued by the socket threads and run by the thread that owns the turn — where prompts are
+    read and where Ctrl-C lands — never on a socket thread."""
+    import threading
+    cfg, app, read_log = fake_claude
+    ran_on = []
+    from chode import agent
+    real = agent._run_one_tool
+    monkeypatch.setattr(agent, "_run_one_tool", lambda *a, **k: (ran_on.append(threading.current_thread().name), real(*a, **k))[1])
+    monkeypatch.setenv("FAKE_CLI_CALLS", json.dumps([{"name": "list_dir", "arguments": {"path": "."}},
+                                                     {"name": "list_dir", "arguments": {"path": "."}}]))
+    LLMClient(cfg).chat("s", [{"role": "user", "content": "go"}], tools=[{"name": "x"}])
+    assert ran_on == [threading.current_thread().name] * 2
+    assert [r["isError"] for r in read_log()["results"]] == [False, False]
+
+
+def test_interrupt_during_a_bridged_turn_stops_the_cli(fake_claude, monkeypatch):
+    cfg, app, read_log = fake_claude
+    cfg["mode"] = "ask"
+
+    class Interrupting(AskingUI):
+        def ask_permission(self, req):
+            raise KeyboardInterrupt
+    app.ui, app.perms = Interrupting("y"), None
+    monkeypatch.setenv("FAKE_CLI_CALLS", json.dumps([{"name": "write_file", "arguments": {"path": "never.txt", "content": "x"}}]))
+    with pytest.raises(KeyboardInterrupt):
+        LLMClient(cfg).chat("s", [{"role": "user", "content": "go"}], tools=[{"name": "x"}])
+    assert not Path("never.txt").exists()
