@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from chode import TAGLINE  # noqa: E402
-from chode.banner import collision_png, collision_svg, find_font, icon_svg  # noqa: E402
+from chode.banner import collision_png, collision_svg, find_font, icon_svg, mark_svg  # noqa: E402
 
 MAGENTA, CYAN = "#ff3fb3", "#2ee6ff"
 
@@ -37,26 +37,59 @@ def main():
     print("og  :", social or "(skipped)")
     print("icon:", icon_svg(out / "icon.svg", MAGENTA, CYAN))
     try:
-        from PIL import Image, ImageDraw, ImageFilter, ImageFont
-        s = 512
-        img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=112, fill=(17, 17, 24, 255))
-        f = ImageFont.truetype(font, 380) if font else ImageFont.load_default()
-        bb = d.textbbox((0, 0), "C", font=f)
-        w, h = bb[2] - bb[0], bb[3] - bb[1]
-        x, y = (s - w) / 2 - bb[0], (s - h) / 2 - bb[1] - 6
-        left = Image.new("RGBA", (s, s), (0, 0, 0, 0)); ImageDraw.Draw(left).text((x, y), "C", font=f, fill=(255, 63, 179, 255))
-        right = Image.new("RGBA", (s, s), (0, 0, 0, 0)); ImageDraw.Draw(right).text((x, y), "C", font=f, fill=(46, 230, 255, 255))
-        mask = Image.new("L", (s, s), 0)
-        ImageDraw.Draw(mask).polygon([(0, 0), (262, 0), (248, 120), (270, 250), (246, 380), (262, 512), (0, 512)], fill=255)
-        glyph = Image.composite(left, right, mask)
-        img.alpha_composite(glyph.filter(ImageFilter.GaussianBlur(14)))
-        img.alpha_composite(glyph)
-        img.save(out / "icon.png")
+        import math
+        from PIL import Image, ImageDraw, ImageFilter
+        S, k = 512, 4  # draw at 4x, shrink for smooth edges
+
+        def layer():
+            return Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
+
+        def stroke(col):
+            im = layer(); d = ImageDraw.Draw(im)
+            d.arc([106 * k, 106 * k, 406 * k, 406 * k], 40, 320, fill=col, width=64 * k)
+            for ang in (40, 320):
+                x, y = 256 + 150 * math.cos(math.radians(ang)), 256 + 150 * math.sin(math.radians(ang))
+                d.ellipse([(x - 32) * k, (y - 32) * k, (x + 32) * k, (y + 32) * k], fill=col)
+            return im
+
+        mask = layer(); ImageDraw.Draw(mask).rectangle([0, 0, 256 * k, S * k], fill=(255, 255, 255, 255))
+        mark = Image.composite(stroke((255, 63, 179, 255)), stroke((46, 230, 255, 255)), mask.split()[3])
+        chev = layer(); d = ImageDraw.Draw(chev)
+        pts = [(232 * k, 212 * k), (290 * k, 256 * k), (232 * k, 300 * k)]
+        d.line(pts, fill=(255, 255, 255, 255), width=30 * k)
+        for x, y in pts:
+            d.ellipse([x - 15 * k, y - 15 * k, x + 15 * k, y + 15 * k], fill=(255, 255, 255, 255))
+        img = layer()
+        ImageDraw.Draw(img).rounded_rectangle([0, 0, S * k - 1, S * k - 1], radius=112 * k, fill=(11, 11, 16, 255))
+        img.alpha_composite(mark.filter(ImageFilter.GaussianBlur(14 * k)))
+        img.alpha_composite(mark); img.alpha_composite(chev)
+        img.resize((S, S), Image.LANCZOS).save(out / "icon.png")
         print("icon:", out / "icon.png")
     except Exception as e:  # pragma: no cover
         print("icon.png skipped:", e)
+
+    # stamp the new mark in the top-left corner of the banner art
+    try:
+        from PIL import Image
+        icon = Image.open(out / "icon.png").convert("RGBA")
+        for name in ("banner.png", "social.png"):
+            f = out / name
+            if f.exists():
+                im = Image.open(f).convert("RGBA")
+                sz = max(64, im.width // 9)
+                im.alpha_composite(icon.resize((sz, sz), Image.LANCZOS), (sz // 3, sz // 3))
+                im.convert("RGB").save(f)
+        svg = out / "banner.svg"
+        t = svg.read_text(encoding="utf-8")
+        if "chode-mark" not in t:
+            import re
+            w = int(re.search(r'width="(\d+)"', t).group(1))
+            sc = (w / 9) / 512
+            g = (f'<g id="chode-mark" transform="translate({w/27:.0f},{w/27:.0f}) scale({sc:.4f})">'
+                 f'<rect width="512" height="512" rx="112" fill="#0b0b10"/>{mark_svg(MAGENTA, CYAN, "bm")}</g>')
+            svg.write_text(t.replace("</svg>", g + "</svg>", 1), encoding="utf-8")
+    except Exception as e:  # pragma: no cover
+        print("banner stamp skipped:", e)
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ button.quiet{background:none;border-color:transparent;color:var(--muted);padding
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 kbd{font:11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--muted)}
 #top{grid-area:top;display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
-.brand{font-weight:900;letter-spacing:1px;font-size:17px;white-space:nowrap}.brand b{color:var(--accent)}.brand i{color:var(--accent2);font-style:normal}
+.brand{font-weight:900;letter-spacing:1px;font-size:17px;white-space:nowrap}.brand{display:flex;align-items:center;gap:7px}.brand .mk{flex:none}.brand b{color:var(--accent)}.brand i{color:var(--accent2);font-style:normal}
 #proj{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #counts{display:flex;gap:6px;margin-left:auto}
 .count{display:flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;font-size:12.5px;color:var(--muted)}
@@ -113,7 +113,7 @@ button{padding:9px 14px}.card .row button{flex:1}table.diff td.ln{width:34px}
 <body>
 <header id="top">
  <button id="menuBtn" class="quiet" aria-label="Sessions and runs">☰</button>
- <div class="brand"><b>CH</b><i>ODE</i></div><div id="proj"></div>
+ <div class="brand"><svg class="mk" viewBox="76 76 360 360" width="26" height="26" aria-hidden="true"><defs><linearGradient id="hg" gradientUnits="userSpaceOnUse" x1="106" y1="0" x2="406" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset=".47" stop-color="var(--accent)"/><stop offset=".53" stop-color="var(--accent2)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient><filter id="hb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter></defs><path d="M371 160A150 150 0 1 0 371 352" fill="none" stroke="url(#hg)" stroke-width="64" stroke-linecap="round" opacity=".55" filter="url(#hb)"/><path d="M371 160A150 150 0 1 0 371 352" fill="none" stroke="url(#hg)" stroke-width="64" stroke-linecap="round"/><path d="M232 212L290 256L232 300" fill="none" stroke="var(--text)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/></svg><b>CH</b><i>ODE</i></div><div id="proj"></div>
  <nav id="counts" aria-label="What needs you">
   <button class="count need" data-go="need" title="Waiting for your answer"><b id="cNeed">0</b><span>Needs you</span></button>
   <button class="count work" data-go="work" title="Working right now"><b id="cWork">0</b><span>Working</span></button>

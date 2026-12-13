@@ -313,28 +313,26 @@ def _find_named_font(name):
     return None
 
 
+def mark_svg(accent1="#ff3fb3", accent2="#2ee6ff", uid="m"):
+    """The CHODE mark as inner SVG for a 512 box: a 'C' (two colours meeting at a seam)
+    with a '>' prompt inside. Pure paths, no fonts, so it looks the same everywhere."""
+    return (
+        f'<defs><linearGradient id="{uid}g" gradientUnits="userSpaceOnUse" x1="106" y1="0" x2="406" y2="0">'
+        f'<stop offset="0" stop-color="{accent1}"/><stop offset=".47" stop-color="{accent1}"/>'
+        f'<stop offset=".53" stop-color="{accent2}"/><stop offset="1" stop-color="{accent2}"/></linearGradient>'
+        f'<filter id="{uid}b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter></defs>'
+        f'<path d="M371 160A150 150 0 1 0 371 352" fill="none" stroke="url(#{uid}g)" stroke-width="64" '
+        f'stroke-linecap="round" opacity=".55" filter="url(#{uid}b)"/>'
+        f'<path d="M371 160A150 150 0 1 0 371 352" fill="none" stroke="url(#{uid}g)" stroke-width="64" stroke-linecap="round"/>'
+        f'<path d="M232 212L290 256L232 300" fill="none" stroke="#fff" stroke-width="30" '
+        f'stroke-linecap="round" stroke-linejoin="round"/>'
+    )
+
+
 def icon_svg(out, accent1="#ff3fb3", accent2="#2ee6ff", size=512):
-    """Minimalist app icon: rounded dark tile, a bold 'C' split at a jagged seam."""
-    s = size
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{s}" height="{s}" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#17171f"/><stop offset="1" stop-color="#0b0b10"/></linearGradient>
-    <clipPath id="l"><polygon points="0,0 262,0 248,120 270,250 246,380 262,512 0,512"/></clipPath>
-    <clipPath id="r"><polygon points="262,0 512,0 512,512 262,512 246,380 270,250 248,120"/></clipPath>
-    <filter id="b"><feGaussianBlur stdDeviation="14"/></filter>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#g)"/>
-  <g font-family="Impact, 'Arial Black', 'Helvetica Neue', Arial, sans-serif" font-weight="900" font-size="372" text-anchor="middle">
-    <text x="256" y="388" fill="{accent1}" opacity="0.55" filter="url(#b)" clip-path="url(#l)">C</text>
-    <text x="256" y="388" fill="{accent2}" opacity="0.55" filter="url(#b)" clip-path="url(#r)">C</text>
-    <text x="256" y="388" fill="{accent1}" clip-path="url(#l)">C</text>
-    <text x="256" y="388" fill="{accent2}" clip-path="url(#r)">C</text>
-  </g>
-  <circle cx="256" cy="250" r="7" fill="#ffffff" opacity="0.9"/>
-  <circle cx="236" cy="232" r="3" fill="#ffffff" opacity="0.6"/>
-  <circle cx="280" cy="270" r="4" fill="#ffffff" opacity="0.6"/>
-</svg>
-"""
+    """App icon: rounded dark tile + the mark."""
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 512 512">'
+           f'<rect width="512" height="512" rx="112" fill="{BG}"/>{mark_svg(accent1, accent2)}</svg>' + chr(10))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(svg, encoding="utf-8")
     return str(out)
