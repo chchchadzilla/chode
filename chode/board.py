@@ -367,11 +367,14 @@ def run_stop(run, n=None):
 def hidden_note(r):
     """One sentence about what a runner left that its diff can't show, or ''."""
     un = r.get("unseen") or {}
+    files, repos = un.get("files") or [], un.get("repos") or []
+    total = max(len(files) + len(repos), r.get("hidden") or 0)
     bits = []
-    if un.get("files"):
-        bits.append("files your ignore rules hide: " + ", ".join(un["files"][:6]) + (" …" if len(un["files"]) > 6 else ""))
-    if un.get("repos"):
-        bits.append("folders that are git repositories of their own: " + ", ".join(un["repos"][:4]))
+    if files:
+        more = total - len(repos) - min(len(files), 6)
+        bits.append("files your ignore rules hide: " + ", ".join(files[:6]) + (f" … and {more} more" if more > 0 else ""))
+    if repos:
+        bits.append("folders that are git repositories of their own: " + ", ".join(repos[:4]))
     return "; ".join(bits)
 
 
@@ -410,6 +413,8 @@ def keep(run, n):
                     *[f"      {p}" for p in r["conflicts"][:12]],
                     "    Set your own edits to them aside (or commit them and run the race again from there), then keep again.",
                     dim(f"    To see what the runner did to them: /runs diff {n}")]
+        if r.get("partial"):
+            return [red(f"  ✗ the keep failed part-way: {r['error']}")]
         return [red(f"  ✗ nothing was changed: {r['error']}"), dim("    close whatever has that file open, then keep again")]
     changed = r["applied"] + r["merged"]
     lines = [green(f"  ✓ kept runner {n}") + f": {len(changed)} file{'' if len(changed) == 1 else 's'} changed in {run.base.root}"]

@@ -162,7 +162,9 @@ def test_the_token_is_the_door_and_the_page_is_sealed(deck):
     good = f"/t/{d.token}/state"
     port = c.port
     for headers in ({"Host": f"evil.example:{port}"}, {"Host": "evil.example"}, {"Host": f"127.0.0.1.evil.example:{port}"},
-                    {"Host": f"localhost.evil.example:{port}"}, {"Host": ""},
+                    {"Host": f"localhost.evil.example:{port}"}, {"Host": ""}, {"Host": "localhost:evil.example"},
+                    {"Host": f"127.0.0.1:{port}.evil.example"}, {"Host": f"127.0.0.1:{port}@evil.example"},
+                    {"Host": f"evil.example@127.0.0.1:{port}"}, {"Host": "127.1"}, {"Host": f"localhost.:{port}"},
                     {"Origin": "https://evil.example"}, {"Origin": "null"}, {"Origin": f"http://127.0.0.1:{port + 1}"},
                     {"Origin": f"http://localhost:{port}"},                 # another local page: not the Deck's own origin
                     {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):

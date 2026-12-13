@@ -29,10 +29,10 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 
 ## Fixed before it shipped
 
-Three reviewers were set on this version with one job: break it. They found 30 problems, each with a script that reproduces it. All 30 are fixed, the scripts no longer reproduce, and 41 new tests hold the fixes in place. The ones that mattered most:
+Reviewers were set on this version with one job: break it. The first round found 30 problems, each with a script that reproduces it; a second round, set on the fixes, found 12 more. All 42 are fixed, none of the scripts reproduces any longer, and 52 new tests hold the fixes in place. The ones that mattered most:
 
 - A runner's work could be read as "no changes" and cleared away: when `.chode/` was in `.gitignore`, and when the work was in files your ignore rules hide (an edited `.env`). Now a copy that holds any work, or that can't be read or parked, is never removed.
-- `git diff --output=<file>` and `git log --output=<file>` were on the list of commands that never ask, so a model could write any file unasked, and from there make git run a program. They ask now, and CHODE no longer trusts anything a runner writes into its own copy's `.git`.
+- `git diff --output=<file>` and `git log --output=<file>` were on the list of commands that never ask, so a model could write any file unasked, and from there make git run a program. They ask now, in any disguise (quotes, `${IFS}`, `> $null"file"`), and CHODE no longer trusts anything a runner writes into its own copy's `.git`.
 - Keeping a runner that had turned a folder into a file (or the reverse) put files in the wrong place, and undo did not restore it. Keep and undo are now exact for those, for symlinks and for odd file names, and a keep cut off half-way can be undone.
 - Resuming a past session wrote it over the session you had just left. Both are kept now.
 - The Deck's bare address redirected to the keyed link, so any program on the computer could get the key. It no longer does, and requests from other sites are refused.
@@ -45,4 +45,4 @@ Three reviewers were set on this version with one job: break it. They found 30 p
 - Races were run for real on a Claude subscription only, not yet on Codex or Gemini.
 - Still Orca's and not CHODE's: a phone app, bots that react to Slack, GitHub and Linear, a built-in browser, operating other apps.
 
-230 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+241 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.

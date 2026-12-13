@@ -45,7 +45,7 @@ def test_nothing_a_runner_writes_into_its_own_git_folder_ever_runs_in_the_parent
     seed(repo)
     base = fleet.snapshot(repo)
     path, _ = wt_for(base)
-    marker = repo.parent / "RAN-IN-THE-PARENT"
+    marker = (repo.parent / f"RAN-IN-THE-PARENT-{repo.name}")
     # what an agent can leave in the `.git` of its own copy: a "file watcher" command, a filter, hooks
     git(["config", "core.fsmonitor", f"touch {marker}; false"], path)
     git(["config", "filter.evil.clean", f"touch {marker}; cat"], path)
@@ -61,9 +61,9 @@ def test_nothing_a_runner_writes_into_its_own_git_folder_ever_runs_in_the_parent
     assert sorted(r["path"] for r in fleet.changes(base, path)) == [".gitattributes", "app.py"]
     assert "+six" in fleet.diff(base, path)
     fleet.unseen(base, path)
-    assert fleet.park(base, path, repo.parent / "p.patch")
+    assert fleet.park(base, path, (repo.parent / f"p.patch-{repo.name}"))
     assert {r["state"] for r in fleet.plan_keep(base, path)} == {"take"}
-    assert fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     assert not marker.exists(), "something from the runner's own .git ran in the parent process"
     assert (repo / "app.py").read_text(encoding="utf-8").endswith("six\n")
 
@@ -105,11 +105,11 @@ def test_a_folder_that_becomes_a_file_and_a_file_that_becomes_a_folder(project):
     (path / "single").mkdir()
     (path / "single" / "inner.txt").write_text("now a folder\n", encoding="utf-8")   # file -> folder
     shutil.rmtree(path / "sub")                                       # the last file of a folder: the folder goes too
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert r["ok"], r
     assert listing(repo) == listing(path)
     assert (repo / "pkg").is_file() and (repo / "single" / "inner.txt").is_file() and not (repo / "sub").exists()
-    u = fleet.undo_keep(base, repo.parent / "undo")
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     assert u["ok"] and not u["skipped"]
     assert listing(repo) == before and git(["status", "--porcelain"], repo) == ""
 
@@ -131,7 +131,7 @@ def test_keep_never_swallows_files_the_runner_never_saw(project):
     before = listing(repo)
     plan = {r["path"]: r["state"] for r in fleet.plan_keep(base, path)}
     assert plan["pkg"] == "clash" and plan["out"] == "clash"
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert not r["ok"] and set(r["conflicts"]) >= {"pkg", "out"}
     assert listing(repo) == before                                    # nothing at all was written
 
@@ -156,7 +156,7 @@ def test_keep_never_writes_through_a_symlink(project, tmp_path_factory):
     (repo / "sub").symlink_to(outside, target_is_directory=True)
     plan = {r["path"]: r["state"] for r in fleet.plan_keep(base, path)}
     assert plan == {"cfg.txt": "clash", "sub/util.py": "clash"}
-    assert not fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert not fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     assert (outside / "shared.txt").read_text() == "l1\nl2\nl3\n" and (outside / "util.py").read_text() == "x = 1\n"
     assert (repo / "cfg.txt").is_symlink() and (repo / "sub").is_symlink()
 
@@ -176,10 +176,10 @@ def test_symlinks_are_kept_and_undone_as_symlinks(project):
     (path / "plain.txt").unlink()
     (path / "plain.txt").symlink_to("/etc/hostname")
     (path / "dangling").symlink_to("nowhere")
-    assert fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     assert listing(repo) == listing(path) and (repo / "plain.txt").is_symlink() and not (repo / "link").is_symlink()
     assert (repo / "app.py").read_text(encoding="utf-8").startswith("one\n")     # the old link's target was not written
-    u = fleet.undo_keep(base, repo.parent / "undo")
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     assert u["ok"] and not u["skipped"] and listing(repo) == before
 
 
@@ -197,11 +197,11 @@ def test_file_names_with_quotes_and_line_breaks_are_themselves(project):
     (repo / '"a"').write_text("MY EDIT, made after the run started\n", encoding="utf-8")
     # `"a"` was read as the file `a` (unchanged), so the runner's version replaced the edit: now it is a conflict
     assert {r["path"]: r["state"] for r in fleet.plan_keep(base, path)}['"a"'] in ("merge", "clash")
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert not r["ok"] and r["conflicts"] == ['"a"']
     assert (repo / '"a"').read_text(encoding="utf-8").startswith("MY EDIT") and (repo / "a").read_text() == "original\n"
     (repo / '"a"').write_text("original\n", encoding="utf-8")         # set the edit aside, as the message says
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert r["ok"] and sorted(r["applied"]) == sorted(['"a"', '"q".txt', "two\nlines.txt", "tab\there.txt", "back\\slash.txt"])
     assert all((repo / n).read_text() == "runner\n" for n in r["applied"]) and (repo / "a").read_text() == "original\n"
     assert fleet._cquote('"x') == '"\\"x"' and fleet._cquote("a\nb") == '"a\\nb"' and fleet._cquote("plain name.txt") == "plain name.txt"
@@ -230,9 +230,9 @@ def test_a_keep_that_is_interrupted_puts_everything_back(project, monkeypatch):
         return real(src, dst, **kw)
     monkeypatch.setattr(fleet.shutil, "copy2", ctrl_c)
     with pytest.raises(KeyboardInterrupt):
-        fleet.keep(base, path, repo.parent / "undo")
+        fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     monkeypatch.setattr(fleet.shutil, "copy2", real)
-    assert listing(repo) == before and not (repo.parent / "undo").exists()
+    assert listing(repo) == before and not ((repo.parent / f"undo-{repo.name}")).exists()
 
 
 def test_a_keep_whose_window_was_closed_half_way_can_still_be_undone(project, monkeypatch):
@@ -265,21 +265,21 @@ def test_a_keep_whose_window_was_closed_half_way_can_still_be_undone(project, mo
     monkeypatch.setattr(fleet.shutil, "copy2", die)
     monkeypatch.setattr(fleet, "_put_back", killed)
     with pytest.raises(SystemExit):
-        fleet.keep(base, path, repo.parent / "undo")
+        fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     monkeypatch.undo()
-    assert listing(repo) != before and fleet.unfinished_keep(repo.parent / "undo")       # half-written, and it is on record
-    u = fleet.undo_keep(base, repo.parent / "undo")
+    assert listing(repo) != before and fleet.unfinished_keep((repo.parent / f"undo-{repo.name}"))       # half-written, and it is on record
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     assert u["ok"] and not u["skipped"] and listing(repo) == before
     # the same wreck again, and this time the user just keeps once more: it is put back first, then done properly
     calls.clear()
     monkeypatch.setattr(fleet.shutil, "copy2", die)
     monkeypatch.setattr(fleet, "_put_back", killed)
     with pytest.raises(SystemExit):
-        fleet.keep(base, path, repo.parent / "undo")
+        fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     monkeypatch.undo()
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert r["ok"] and listing(repo) == listing(path)
-    assert fleet.undo_keep(base, repo.parent / "undo")["ok"] and listing(repo) == before
+    assert fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))["ok"] and listing(repo) == before
 
 
 def test_undo_restores_a_file_you_deleted_but_not_one_you_edited(project):
@@ -289,10 +289,10 @@ def test_undo_restores_a_file_you_deleted_but_not_one_you_edited(project):
     path, _ = wt_for(base)
     (path / "app.py").write_text("runner\n", encoding="utf-8")
     (path / "sub" / "util.py").write_text("x = 2\n", encoding="utf-8")
-    assert fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     (repo / "app.py").unlink()                                        # nothing there to lose: undo brings the old one back
     (repo / "sub" / "util.py").write_text("x = 2  # and I kept working\n", encoding="utf-8")
-    u = fleet.undo_keep(base, repo.parent / "undo")
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     assert u["restored"] == ["app.py"] and u["skipped"] == ["sub/util.py"]
     assert (repo / "app.py").read_text(encoding="utf-8").startswith("one\n")
     assert "kept working" in (repo / "sub" / "util.py").read_text(encoding="utf-8")
@@ -607,4 +607,277 @@ def test_a_runner_whose_brain_fails_fails_instead_of_switching_brains(project, m
         wait_for(run, ("failed", "done"))
         assert run.state(1)["status"] == "failed", "the runner quietly moved to another brain"
         assert broken.requests and not [r for r in other.requests if r.get("messages")]
+    run.drop_all()
+
+
+# --------------------------------------------------------------------------
+# Found by a second review, of the fixes above
+# --------------------------------------------------------------------------
+
+def test_work_inside_ignored_folders_is_found_file_by_file_and_all_of_it_is_parked(project, capsys):
+    """An ignored FOLDER came back from git as one line, and was skipped when the project had a folder of that
+    name, filed under by-products when it didn't, and cut off after 200 names. Each of these lost work on drop."""
+    repo, cfg, app = project
+    seed(repo)
+    (repo / ".gitignore").write_text("data/\nconfig/local/\noutput/\n.chode/\n*.csv\n.env\n", encoding="utf-8")
+    commit_all(repo)
+    (repo / "data").mkdir()
+    (repo / "data" / "existing.json").write_text("{}", encoding="utf-8")       # the project's own ignored data
+    (repo / "config" / "local").mkdir(parents=True)
+    (repo / "config" / "local" / "settings.json").write_text('{"mine": true}', encoding="utf-8")
+    (repo / ".chode" / "commands").mkdir(parents=True)
+    (repo / ".chode" / "commands" / "old.md").write_text("old\n", encoding="utf-8")
+    run = finished_run(repo)
+    wt = run.worktree(1)
+    assert run.summary(1)["hidden"] == 0                              # what was copied in unchanged is not work
+    (wt / "data").mkdir(exist_ok=True)
+    (wt / "data" / "report.md").write_text("the report\n", encoding="utf-8")                    # project HAS data/
+    (wt / "config" / "local").mkdir(parents=True, exist_ok=True)
+    (wt / "config" / "local" / "settings.json").write_text('{"runner": true}', encoding="utf-8")
+    (wt / "output" / "deep").mkdir(parents=True)
+    (wt / "output" / "deep" / "result.txt").write_text("result\n", encoding="utf-8")            # project has no output/
+    (wt / ".chode" / "commands" / "deploy.md").write_text("a new command\n", encoding="utf-8")
+    for i in range(250):
+        (wt / f"export-{i:03d}.csv").write_text(f"{i}\n", encoding="utf-8")
+    (wt / "output" / "node_modules").mkdir()
+    (wt / "output" / "node_modules" / "x.js").write_text("x\n", encoding="utf-8")               # a by-product, even here
+    (wt / "data" / "cache.pyc").write_bytes(b"\0")
+    run._cache.clear()
+    s = run.summary(1)
+    everything = run.unseen(1)["files"]
+    assert s["files"] == 0 and s["hidden"] == 254 and len(s["unseen"]["files"]) == 20              # a short view …
+    assert len(everything) == 254 and {".chode/commands/deploy.md", "config/local/settings.json", "data/report.md",
+                                       "output/deep/result.txt", "export-249.csv"} <= set(everything)   # … of the whole list
+    assert not [f for f in everything if "node_modules" in f or f.endswith(".pyc") or f.endswith("old.md") or "existing" in f]
+    assert board.decide(run) is None and wt.is_dir()                  # never "no runner changed anything"
+    assert "and 248 more" in capsys.readouterr().out
+    run.drop(1)
+    trash = run.dir.parent / "trash" / f"{run.id}-1.files"
+    assert not wt.exists() and all((trash / f).is_file() for f in everything), "work was deleted without being parked"
+    assert (trash / "config" / "local" / "settings.json").read_text() == '{"runner": true}'
+    assert (repo / "config" / "local" / "settings.json").read_text() == '{"mine": true}'      # the project's is untouched
+
+
+def test_a_repository_the_runner_started_and_never_committed_to_is_work(project, capsys):
+    repo, cfg, app = project
+    seed(repo)
+    run = finished_run(repo)
+    wt = run.worktree(1)
+    (wt / "tools" / "newproj").mkdir(parents=True)
+    git(["init", "-q"], wt / "tools" / "newproj")                     # no commit: git cannot record this folder at all
+    (wt / "tools" / "newproj" / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    (wt / "app.py").write_text("one\ntwo\nthree\nfour\nfive\nsix\n", encoding="utf-8")
+    run._cache.clear()
+    s = run.summary(1)
+    assert s["files"] == 1 and s["unseen"]["repos"] == ["tools/newproj/"] and s["hidden"] == 1
+    assert run.keep(1)["ok"] and not (repo / "tools").exists()        # a keep does not carry it, and says so on the board
+    run.drop(1)
+    assert (run.dir.parent / "trash" / f"{run.id}-1.files" / "tools" / "newproj" / "main.py").read_text() == "print('hi')\n"
+
+
+def test_a_tracked_folder_with_a_junk_like_name_is_still_source(project):
+    """`venv/` and friends are left out as tools' by-products — but not when the project itself tracks files
+    there (a package called venv, a vendored node_modules): a new file in it is a change like any other."""
+    repo, cfg, app = project
+    (repo / "src" / "venv").mkdir(parents=True)
+    (repo / "src" / "venv" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "node_modules" / "ours").mkdir(parents=True)
+    (repo / "node_modules" / "ours" / "index.js").write_text("v1\n", encoding="utf-8")
+    git(["add", "-f", "src/venv/__init__.py", "node_modules/ours/index.js"], repo)
+    git(["commit", "-q", "-m", "init"], repo)
+    (repo / "src" / "venv" / "uncommitted.py").write_text("mine\n", encoding="utf-8")           # yours, not yet committed
+    (repo / "venv" / "lib").mkdir(parents=True)
+    (repo / "venv" / "lib" / "big.py").write_text("x" * 1000, encoding="utf-8")                # a real virtual environment
+    base = fleet.snapshot(repo)
+    names = git(["ls-tree", "-r", "--name-only", base.commit], repo).split("\n")
+    assert "src/venv/uncommitted.py" in names and not [n for n in names if n.startswith("venv/")]
+    path, _ = wt_for(base)
+    (path / "src" / "venv" / "new_mod.py").write_text("runner\n", encoding="utf-8")
+    (path / "node_modules" / "ours" / "extra.js").write_text("runner\n", encoding="utf-8")
+    (path / "node_modules" / "theirs").mkdir()
+    (path / "node_modules" / "theirs" / "x.js").write_text("installed\n", encoding="utf-8")
+    assert sorted(r["path"] for r in fleet.changes(base, path)) == ["node_modules/ours/extra.js", "node_modules/theirs/x.js",
+                                                                   "src/venv/new_mod.py"]
+    assert fleet.unseen(base, path)["files"] == []
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"] and (repo / "src" / "venv" / "new_mod.py").is_file()
+
+
+@posix
+def test_settings_about_the_disk_are_not_copied_from_the_project(project):
+    repo, cfg, app = project
+    (repo / "Readme.md").write_text("old\n", encoding="utf-8")
+    commit_all(repo)
+    git(["config", "core.ignorecase", "true"], repo)                  # a repository that came from a Mac
+    git(["config", "core.autocrlf", "input"], repo)
+    base = fleet.snapshot(repo)
+    path, _ = wt_for(base)
+    assert git(["config", "core.autocrlf"], path) == "input"          # content settings do come along
+    if (path / "README.MD").exists():
+        pytest.skip("this disk really is case-insensitive")
+    assert git(["config", "core.ignorecase"], path, check=False) != "true"
+    (path / "Readme.md").rename(path / "README.md")
+    (path / "README.md").write_text("new\n", encoding="utf-8")
+    assert sorted((r["path"], r["status"]) for r in fleet.changes(base, path)) == [("README.md", "A"), ("Readme.md", "D")]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
+    assert (repo / "README.md").read_text() == "new\n" and not (repo / "Readme.md").exists()
+
+
+def test_a_keep_cut_off_inside_a_new_folder_that_replaces_your_file_puts_the_file_back(project, monkeypatch):
+    repo, cfg, app = project
+    seed(repo)
+    (repo / "conf").write_text("THE USER'S FILE\n", encoding="utf-8")
+    commit_all(repo)
+    before = listing(repo)
+    base = fleet.snapshot(repo)
+    path, _ = wt_for(base)
+    (path / "conf").unlink()
+    (path / "conf" / "env").mkdir(parents=True)
+    (path / "conf" / "env" / "prod.yml").write_text("a: 1\n", encoding="utf-8")
+    real = shutil.copy2
+    for failure in (OSError(28, "No space left on device", "conf/env/prod.yml"), KeyboardInterrupt()):
+        def fails(src, dst, _f=failure, **kw):
+            if str(dst).endswith("prod.yml"):
+                raise _f
+            return real(src, dst, **kw)
+        monkeypatch.setattr(fleet.shutil, "copy2", fails)
+        try:
+            r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
+            assert not r["ok"] and "No space left" in r["error"] and not r.get("partial")
+        except KeyboardInterrupt:
+            pass
+        monkeypatch.setattr(fleet.shutil, "copy2", real)
+        assert listing(repo) == before, "the file that had made way for the folder was not put back"
+        assert not ((repo.parent / f"undo-{repo.name}")).exists()
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"] and (repo / "conf" / "env" / "prod.yml").is_file()
+    assert fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))["ok"] and listing(repo) == before
+
+
+def test_the_record_of_a_finished_keep_is_never_wiped_by_another_keep(project, monkeypatch):
+    """A keep finished, then the process died before run.json said so. Keeping again used to delete the undo
+    record, and the files the keep had replaced with it."""
+    repo, cfg, app = project
+    seed(repo)
+    run = finished_run(repo, 2)
+    (run.worktree(1) / "app.py").write_text("runner one\n", encoding="utf-8")
+    (run.worktree(2) / "sub" / "util.py").write_text("x = 2  # runner two\n", encoding="utf-8")
+    real = fleet._write_json
+
+    def dies_after_the_files(path, obj):
+        if Path(path).name == "run.json" and obj.get("kept"):
+            raise KeyboardInterrupt
+        return real(path, obj)
+    monkeypatch.setattr(fleet, "_write_json", dies_after_the_files)
+    with pytest.raises(KeyboardInterrupt):
+        run.keep(1)
+    monkeypatch.setattr(fleet, "_write_json", real)
+    again = fleet.Run(run.dir)
+    assert again.meta.get("kept") is None and (repo / "app.py").read_text() == "runner one\n"
+    for n in (1, 2):
+        with pytest.raises(fleet.FleetError, match="runner 1 was already kept"):
+            fleet.Run(run.dir).keep(n)
+    assert fleet.Run(run.dir).meta["kept"] == 1                       # and the note is repaired from the record
+    assert fleet.Run(run.dir).undo()["restored"] == ["app.py"] and (repo / "app.py").read_text().startswith("one\n")
+    # the low-level call refuses too, unless there is nothing to do
+    base = run.base
+    assert fleet.keep(base, run.worktree(1), (repo.parent / f"u-{repo.name}"))["ok"]
+    r = fleet.keep(base, run.worktree(2), (repo.parent / f"u-{repo.name}"))
+    assert not r["ok"] and "undo" in r["error"] and (repo / "app.py").read_text() == "runner one\n"
+    assert (repo / "sub" / "util.py").read_text() == "x = 1\n"
+    assert fleet.keep(base, run.worktree(1), (repo.parent / f"u-{repo.name}"))["ok"]                # the same one again: a no-op
+    assert fleet.undo_keep(base, (repo.parent / f"u-{repo.name}"))["restored"] == ["app.py"]
+    fleet.Run(run.dir).drop_all()
+
+
+@posix
+def test_undo_never_writes_through_a_link_and_brings_back_your_empty_folders(project, tmp_path_factory):
+    repo, cfg, app = project
+    seed(repo)
+    (repo / "d").mkdir()
+    (repo / "d" / "f.txt").write_text("f\n", encoding="utf-8")
+    (repo / "b").mkdir()
+    (repo / "b" / "x").write_text("x\n", encoding="utf-8")
+    commit_all(repo)
+    (repo / "b" / "uploads" / "2026").mkdir(parents=True)             # empty folders: git never showed them to the runner
+    before = listing(repo)
+    base = fleet.snapshot(repo)
+    path, _ = wt_for(base)
+    shutil.rmtree(path / "d")
+    shutil.rmtree(path / "b")
+    (path / "b").write_text("now a file\n", encoding="utf-8")
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"] and (repo / "b").is_file() and not (repo / "d").exists()
+    outside = tmp_path_factory.mktemp("elsewhere")
+    (repo / "d").symlink_to(outside, target_is_directory=True)        # after the keep, d became a link out of the project
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
+    assert u["skipped"] == ["d/f.txt"] and list(outside.iterdir()) == [] and (repo / "d").is_symlink()
+    (repo / "d").unlink()
+    after = listing(repo)
+    assert after.pop("b/uploads/2026/") == "empty" and (repo / "b" / "x").read_text() == "x\n"
+    assert {k: v for k, v in before.items() if not k.startswith(("d/", "b/uploads"))} == after
+    assert fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))["restored"] == ["d/f.txt", "b", "b/x"] or (repo / "d" / "f.txt").is_file()
+
+
+@posix
+def test_a_file_that_becomes_a_link_and_an_exec_bit_you_set_yourself(project):
+    repo, cfg, app = project
+    seed(repo)
+    (repo / "note.txt").write_bytes(b"target")                        # same bytes as the link's target will have
+    (repo / "tool.sh").write_text("#!/bin/sh\necho 1\n", encoding="utf-8")
+    commit_all(repo)
+    base = fleet.snapshot(repo)
+    path, _ = wt_for(base)
+    (path / "note.txt").unlink()
+    (path / "note.txt").symlink_to("target")                          # git stores both as the same blob: only the type differs
+    (path / "tool.sh").write_text("#!/bin/sh\necho 2\n", encoding="utf-8")
+    (repo / "tool.sh").chmod(0o755)                                   # you made it executable after the run started
+    plan = {r["path"]: r["state"] for r in fleet.plan_keep(base, path)}
+    assert plan == {"note.txt": "take", "tool.sh": "take"}
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
+    assert (repo / "note.txt").is_symlink() and os.readlink(repo / "note.txt") == "target"
+    assert (repo / "tool.sh").read_text().endswith("echo 2\n") and os.access(repo / "tool.sh", os.X_OK), "your exec bit was dropped"
+    assert fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))["ok"]
+    assert not (repo / "note.txt").is_symlink() and (repo / "note.txt").read_bytes() == b"target" and os.access(repo / "tool.sh", os.X_OK)
+
+
+@posix
+def test_a_file_name_git_cannot_spell_stops_the_keep_instead_of_being_skipped(project):
+    repo, cfg, app = project
+    seed(repo)
+    odd = os.fsencode(str(repo)) + b"/caf\xe9.txt"                    # latin-1 bytes: not valid UTF-8
+    try:
+        with open(odd, "wb") as fh:
+            fh.write(b"old\n")
+    except OSError:
+        pytest.skip("this disk does not take such a name")
+    commit_all(repo)
+    base = fleet.snapshot(repo)
+    path, _ = wt_for(base)
+    os.unlink(os.fsencode(str(path)) + b"/caf\xe9.txt")               # the runner deleted it
+    (path / "app.py").write_text("runner\n", encoding="utf-8")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
+    assert not r["ok"] and len(r["conflicts"]) == 1                   # it used to say ok and leave the file there
+    assert (repo / "app.py").read_text().startswith("one\n") and os.path.exists(odd)
+
+
+@posix
+def test_stop_goes_by_the_state_file_not_by_a_process_that_ended_long_ago(project):
+    repo, cfg, app = project
+    seed(repo)
+    run = finished_run(repo)
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])          # this window once ran runner 1; that is over
+    ended.wait()
+    fleet._procs[(str(run.dir), 1)] = ended
+    live = subprocess.Popen(["sleep", "60"], start_new_session=True)  # another window sent it back to work since
+    bystander = subprocess.Popen(["sleep", "60"])
+    try:
+        fleet._write_json(run.dir / "1" / "state.json", {"status": "working", "pid": live.pid, "token": fleet._proc_token(live.pid),
+                                                          "started": time.time(), "heartbeat": time.time()})
+        assert run.stop(1) is True
+        live.wait(timeout=10)
+        assert run.state(1)["status"] == "stopped" and bystander.poll() is None
+        assert (str(run.dir), 1) not in fleet._procs
+    finally:
+        for p in (live, bystander):
+            if p.poll() is None:
+                p.kill()
+            p.wait()
     run.drop_all()

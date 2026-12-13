@@ -83,14 +83,19 @@ designed out. Each bullet below says which.
   writes now need a typed `yes` in every mode, like a dangerous command.
 - The Deck: an oversized upload left its body on the connection; markdown links now open with `noreferrer`.
 
-### Fixed before release, found by an adversarial review
-Three reviewers were given this version and one job: break it. They reported 30 problems, each with a script that
-reproduces it. All 30 are fixed and the scripts no longer reproduce.
+### Fixed before release, found by adversarial review
+Reviewers were given this version and one job: break it. The first round reported 30 problems, each with a script
+that reproduces it; a second round, set on the fixes, reported 12 more. All 42 are fixed and none of the scripts
+reproduces any longer.
 - **Commands that never ask could write files.** `git diff --output=<file>` and `git log --output=<file>` rode
   through on the default allow-list, so a model could overwrite any file unasked, and by writing a copy's
   `.git/config` make git run a program in your session the next time the board refreshed. Such options now
   ask, `git branch` is allowed only in its listing forms, and CHODE reads a runner's changes through git
-  bookkeeping of its own: nothing a runner writes into its copy's `.git` is ever consulted.
+  bookkeeping of its own: nothing a runner writes into its copy's `.git` is ever consulted. The second round
+  showed the first fix read the text while the shell runs the words: `"--output=x"`, `--outp\ut`,
+  `${IFS}--output` and `> $null"file"` still got through. The check now works on the words the program
+  receives, for the shell that will read the line, and anything unusual (a variable, an escape character, a
+  bracket outside quotes) simply asks.
 - **`.git` under another name.** `.GIT`, `.git.`, `GIT~1` and `.git::$INDEX_ALLOCATION` open `.git` on Windows
   and got past the typed-`yes` prompt. They are recognised now, as are CHODE's own control files.
 - **Keep and undo were wrong for a folder that became a file** (or the reverse), for symlinks, and for file
@@ -106,6 +111,17 @@ reproduces it. All 30 are fixed and the scripts no longer reproduce.
 - **A runner whose brain failed could fall back to the free community model.** A runner is one brain.
 - A run cut off while its copies were being made left folders nobody listed; `runs clean` stopped at the first
   copy it could not park; a folder that is a brand-new git repository made the whole snapshot fail.
+- **Work in ignored folders was still lost on drop** when the project had a folder of the same name, when the
+  folder was new, under `.chode/`, in a repository the runner had started but not committed to, or past the
+  200th file. Ignored folders are now looked into file by file and everything is parked. A new file in a
+  tracked folder with a junk-like name (a package called `venv`) was hidden from the diff; it no longer is.
+- A keep cut off while writing into a new folder that replaces one of your files did not put the file back;
+  keeping again after a keep that finished a moment before the process died wiped its undo record; undo could
+  write through a link you made after the keep; an exec bit you set after the run started was dropped; a file
+  that became a link with the same text was skipped; a file whose name is not valid UTF-8 was skipped silently
+  (the keep now stops and names it).
+- `stop` trusted a process handle from an earlier start of the same runner and could signal a process id that
+  was no longer the runner's.
 - **The Deck:** the bare address redirected to the keyed link, so any program on the computer could get the key
   (it no longer does, and requests from other sites or a wrong `Host` are refused); resuming a past session
   wrote it over the one you had left (in the terminal's `/resume` too); **Stop** waited for the model's first
@@ -119,7 +135,7 @@ reproduces it. All 30 are fixed and the scripts no longer reproduce.
   accent in the user's folder name arrives garbled in Windows PowerShell 5.1.
 
 ### Notes
-- Verified here: 230 tests; the reviewers' reproduction scripts re-run against the fixes; the Deck driven in
+- Verified here: 241 tests; the reviewers' reproduction scripts re-run against the fixes; the Deck driven in
   headless Chromium (race, review notes, keep, undo, stop, a refused Tell, phone layout); a real two-runner race
   on a Claude subscription; `install.sh` and `install.ps1` run with stand-in commands under sh and PowerShell 7;
   the Orca facts on the landing page re-checked against its release page, issue tracker and source.

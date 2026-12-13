@@ -443,9 +443,9 @@ def make_handler(deck):
             The Host must NAME this computer (127.0.0.1 or localhost, on whatever port: an SSH tunnel may map a
             different one). That stops a web page on another site that has pointed its own name at this port
             (DNS rebinding). A request that says which page it comes from must come from this same address."""
-            host = (self.headers.get("Host") or "").strip().lower()
-            name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
-            if name not in ("127.0.0.1", "localhost", "[::1]"):
+            hosts = self.headers.get_all("Host") or []
+            host = hosts[0].strip().lower() if len(hosts) == 1 else ""
+            if not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?", host):
                 return "this address is not the Deck's"
             origin = self.headers.get("Origin")
             if origin is not None and origin.strip().lower() != "http://" + host:
@@ -455,6 +455,8 @@ def make_handler(deck):
             return None
 
         def _route(self):
+            if self.path.startswith("//") or "\\" in self.path:
+                return None, "", {}                 # one way to write each address, so there is one thing to check
             u = urlparse(self.path)
             if u.path == "/":
                 return "root", "", {}

@@ -6,7 +6,9 @@ you ask, but it tells you when something is risky, asks you to type `yes` for
 the truly destructive stuff, and writes it all down in the ledger.
 """
 import ipaddress
+import os
 import re
+import shlex
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -64,15 +66,36 @@ def _first_word(cmd):
     return cmd.split()[0] if cmd else ""
 
 
-_HARMLESS_REDIRECT = re.compile(r"\d*>&\d+|\d*>>?\s*(?:/dev/null|NUL|\$null)(?![\w./\\-])", re.I)
 _SEPARATORS = re.compile(r"&&|\|\||;|\||&|\r?\n")
 _WRITES_OR_NESTS = re.compile(r">|\$\(|`|<\(")
 
+# A redirect that throws output away is not a write — but only when it really is the null device of the shell
+# that will run the line, and only when the word ends there. `> $null"file"` in sh writes `file` ($null is an
+# unset variable), `> NUL` in sh makes a file called NUL, and `>&1file` in bash makes `1file`.
+_ENDS_HERE = r"(?=\s|$|[;&|)])"
+_NULL_DEVICE = {"sh": r"/dev/null", "bash": r"/dev/null", "cmd": r"NUL", "pwsh": r"\$null", "powershell": r"\$null"}
+_HARMLESS = {}
 
-def command_segments(cmd):
+
+def default_shell():
+    """The shell a command line is read by when the caller doesn't say: sh, or on Windows "win" — unknown, so
+    the strictest reading of cmd, PowerShell and Git Bash together."""
+    return "sh" if os.name != "nt" else "win"
+
+
+def _harmless_redirect(shell):
+    if shell not in _HARMLESS:
+        dev = _NULL_DEVICE.get(shell)
+        pat = r"\d*>&\d+" + _ENDS_HERE + ((r"|\d*>>?\s*(?:" + dev + ")" + _ENDS_HERE) if dev else "")
+        _HARMLESS[shell] = re.compile(pat, 0 if shell in ("sh", "bash") else re.I)
+    return _HARMLESS[shell]
+
+
+def command_segments(cmd, shell=None):
     """A command line split into the commands it runs. `&` (cmd.exe, background) and a newline separate
     commands just like `&&`, `;` and `|`; `2>&1` and `>/dev/null` are not separators and not writes."""
-    return [s.strip() for s in _SEPARATORS.split(_HARMLESS_REDIRECT.sub(" ", cmd or "")) if s.strip()]
+    rx = _harmless_redirect(shell or default_shell())
+    return [s.strip() for s in _SEPARATORS.split(rx.sub(" ", cmd or "")) if s.strip()]
 
 
 def _starts_with_command(segment, prefix):
@@ -80,48 +103,85 @@ def _starts_with_command(segment, prefix):
     return bool(prefix) and (segment == prefix or segment.startswith(prefix + " "))
 
 
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
+def _plain_words(segment, shell):
+    r"""The words the program will really receive — or None when the line uses anything that lets the text on
+    screen differ from what runs: a variable or `${IFS}`, an escape character (`--outp\ut` in sh, `--outp^ut` and
+    `%VAR:~1,2%` in cmd, a backtick in PowerShell), a bracket outside quotes (PowerShell runs `(…)` as code), a
+    control character, an unfinished quote. Such a line is never waved through; it just asks."""
+    if "$" in segment or "`" in segment or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", segment):
+        return None
+    if shell in ("sh", "bash", "win") and "\\" in segment:
+        return None
+    if shell in ("cmd", "win") and ("^" in segment or "%" in segment):
+        return None
+    if re.search(r"[(){}<>]", _QUOTED.sub("", segment)):
+        return None
+    lex = shlex.shlex(segment, posix=True)
+    lex.whitespace_split, lex.escape, lex.commenters = True, "", ""
+    try:
+        return list(lex)
+    except ValueError:
+        return None
+
+
 # git options that write a file or run a program, whatever the subcommand: `git log --output=.git/config` rewrites
 # git's own settings and `git diff --output=/any/file` empties any file, both under an allowed `git log`/`git diff`.
-_GIT_WRITES_OR_RUNS = re.compile(r"(?:^|\s)(?:--output|--ext-diff|--textconv|--exec|--upload-pack|--receive-pack|--open-files-in-pager|-O\S*)(?:=|\s|$)")
-_GIT_BRANCH_LISTS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "-l", "--show-current",
-                     "--no-color", "--color", "--column", "--no-column", "--merged", "--no-merged", "--contains",
-                     "--no-contains", "--points-at"}
-_GIT_BRANCH_TAKES_VALUE = {"--list", "-l", "--merged", "--no-merged", "--contains", "--no-contains", "--points-at"}
+_GIT_WRITES_OR_RUNS = {"--output", "--ext-diff", "--textconv", "--exec", "--upload-pack", "--receive-pack",
+                       "--open-files-in-pager"}
+_GIT_BRANCH_FLAGS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "--show-current", "--no-color",
+                     "--color", "--column", "--no-column", "--merged", "--no-merged", "--contains", "--no-contains",
+                     "--points-at", "-i", "--ignore-case"}
+_GIT_BRANCH_THEN_NAMES = {"--list", "--merged", "--no-merged", "--contains", "--no-contains", "--points-at"}
+_GIT_BRANCH_VALUED = ("--sort=", "--format=", "--color=", "--column=", "--merged=", "--no-merged=", "--contains=",
+                      "--no-contains=", "--points-at=")
 
 
-def _git_only_reads(segment):
+def _git_only_reads(words):
     """An allow-listed git command is waved through only in a form that cannot write or run anything.
-    `git branch` lists; with a name or -d/-D/-m/-f it creates, deletes or moves a branch, so that asks."""
-    toks = segment.split()
-    if toks[:1] != ["git"]:
+    `git branch` lists; with a name or -d/-D/-m/-f it creates, deletes or moves a branch, so that asks.
+    `words` are the real arguments (quotes already removed), so `"--output=x"` is seen for what it is."""
+    if words[:1] != ["git"]:
         return True
-    if _GIT_WRITES_OR_RUNS.search(segment):
+    if any(w.split("=", 1)[0] in _GIT_WRITES_OR_RUNS or w.startswith("-O") for w in words[2:]):
         return False
-    if toks[1:2] == ["branch"]:
-        rest, i = toks[2:], 0
-        while i < len(rest):
-            t = rest[i]
-            if t in _GIT_BRANCH_TAKES_VALUE:
-                if i + 1 < len(rest) and not rest[i + 1].startswith("-"):
-                    i += 1
-            elif not (t in _GIT_BRANCH_LISTS or t.startswith(("--sort=", "--format=", "--color=", "--column="))):
-                return False
-            i += 1
+    if words[1:2] == ["branch"]:
+        names_are_patterns = False
+        for w in words[2:]:
+            if w in _GIT_BRANCH_FLAGS or re.fullmatch(r"-[arv]+", w) or w.startswith(_GIT_BRANCH_VALUED):
+                names_are_patterns = names_are_patterns or w.split("=", 1)[0] in _GIT_BRANCH_THEN_NAMES
+            elif w.startswith("-") or not names_are_patterns:
+                return False                    # an option that changes something, or a bare name: that creates one
     return True
 
 
-def command_matches_prefix(cmd, prefixes):
+def _allowed_by(segment, words, prefix):
+    want = prefix.split()
+    if not want or words[:len(want)] != want or not _starts_with_command(segment, " ".join(want)):
+        return False
+    # `python --version` allows exactly that, not `python --version` followed by more
+    return words == want if want[-1].startswith("-") else True
+
+
+def command_matches_prefix(cmd, prefixes, shell=None):
     """True only if EVERY command in the line starts with an allowed prefix (whole words: `cat` does not
     allow `catastrophe.sh`), and none of them writes a file (`echo x > f`, `git diff --output=f`), changes a
     branch, or nests another command (`$(…)`, backticks). Otherwise `git status & del notes.txt` would ride
-    through on `git status`."""
-    segments = command_segments(cmd)
+    through on `git status`. `shell` is what will read the line (sh, bash, pwsh, powershell, cmd): what counts as
+    harmless differs between them. A line that is merely unusual is never allowed here; it asks."""
+    shell = shell or default_shell()
+    segments = command_segments(cmd, shell)
     if not segments:
         return False
     for seg in segments:
-        if _WRITES_OR_NESTS.search(seg) or not _git_only_reads(seg):
+        if _WRITES_OR_NESTS.search(seg):
             return False
-        if not any(_starts_with_command(seg, p) for p in prefixes if p):
+        words = _plain_words(seg, shell)
+        if not words or not _git_only_reads(words):
+            return False
+        if not any(_allowed_by(seg, words, p) for p in prefixes if p):
             return False
     return True
 

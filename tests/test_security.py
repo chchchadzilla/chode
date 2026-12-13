@@ -114,3 +114,51 @@ def test_control_files_are_recognised_under_every_name_the_disk_accepts():
     for p in ("src/app.py", ".gitignore", ".gitattributes", ".github/workflows/x.yml", "git/config", "docs/.gitkeep",
               ".chode/commands/x.md", ".chode/notes.md", "my~1file.txt", ".chodeish/hooks.json"):
         assert not control_file(p), p
+
+
+def test_a_command_in_disguise_is_never_waved_through():
+    """Found by a second review: the first fix looked at the text, the shell runs the words. Quotes, a backslash,
+    `${IFS}` or `> $null"file"` made a write look like an allowed command. Each of these was auto-approved and,
+    run through sh, wrote a file, rewrote .git/config or changed a branch."""
+    allow = ["git status", "git diff", "git log", "git branch", "ls", "pwd", "cat", "echo", "which",
+             "python --version", "python3 --version", "node --version"]
+    disguised = [
+        'echo PWNED > $null"written.txt"',                              # sh: $null is empty, so this writes written.txt
+        "echo '[core]' > $null\".git/config\" && git status",
+        "echo PWNED > NUL", 'echo PWNED > NUL"-anything.sh"',           # sh: NUL is just a file name
+        "echo x > /dev/nullx", "echo x >/dev/null.txt", "echo x >&1file", "ls 2>&1file",
+        'git diff "--output=written.txt" HEAD', "git diff '--output=written.txt'", 'git diff --out"put"=x HEAD',
+        "git diff --outp\\ut=written.txt HEAD", "git diff HEAD${IFS}--output=written.txt", "git diff $X",
+        "git log -1 --format=x '--output=.git/config' && git status",
+        "git branch --sort=refname${IFS}made-by-runner", "git branch --sort=refname${IFS}-D${IFS}victim",
+        'git branch "-D" victim', "git branch --list ''\"-f\" victim", "git branch -v newname", "git branch -l newname",
+        "git branch --edit-description", "git branch -avD x", "echo (rm x)", "echo {a,b}", "cat <(ls)",
+        "echo x\x00y", "echo 'unfinished", "git log --format=`id`", "python --version -c pass", "python3 --version x",
+        "node --version -e 1", "git diff\t--output=x",
+    ]
+    for cmd in disguised:
+        assert not command_matches_prefix(cmd, allow, shell="sh"), cmd
+        assert not command_matches_prefix(cmd, allow), cmd
+    for cmd in ("git status", "git diff --stat HEAD~1", 'git log --format="%h %s" -5', "git log --grep='fix bug' --oneline",
+                "git log -- 'my file.txt'", "cat 'my notes.txt' README.md", "ls -la src", "echo done", "which python3",
+                "python3 --version", "git status 2>&1", "git diff > /dev/null", "ls 2>/dev/null | cat",
+                "git branch", "git branch -a", "git branch -av", "git branch -vv --sort=-committerdate",
+                "git branch --list 'feat/*'", "git branch --contains HEAD", "git branch --merged main", "git branch --show-current"):
+        assert command_matches_prefix(cmd, allow, shell="sh"), cmd
+    # what is harmless depends on the shell that will read the line
+    for cmd, shell, ok in (("git status > NUL", "cmd", True), ("git status > nul 2>&1", "cmd", True), ("git status > NUL", "sh", False),
+                           ("git status > NUL", "bash", False), ("git status > NUL", "pwsh", False),
+                           ("git status > $null", "pwsh", True), ("git status 2>$null", "powershell", True),
+                           ("git status > $null", "sh", False), ("git status > $null", "bash", False), ("git status > $null", "cmd", False),
+                           ("git status > /dev/null", "bash", True), ("git status > /dev/null", "cmd", False),
+                           ("git status > /dev/null", "pwsh", False),
+                           ("cat src\\app.py", "pwsh", True), ("cat src\\app.py", "cmd", True), ("cat src\\app.py", "sh", False),
+                           ("cat src\\app.py", "bash", False),
+                           ("git diff --outp^ut=x", "cmd", False), ("git log --format=%CMDCMDLINE:~1,2%", "cmd", False),
+                           ("git log --format=%h", "pwsh", True), ("git log --format=%h", "sh", True),
+                           ("git status > $null", "win", False), ("git status > NUL", "win", False), ("cat src\\app.py", "win", False)):
+        assert command_matches_prefix(cmd, allow, shell=shell) is ok, (cmd, shell)
+    # a prefix the user added is still a prefix, and still cannot be dressed up
+    assert command_matches_prefix("npm test -- --watch=false", allow + ["npm test"], shell="sh")
+    assert not command_matches_prefix("npm test > out.txt", allow + ["npm test"], shell="sh")
+    assert not command_matches_prefix("npm test $(rm -rf x)", allow + ["npm test"], shell="sh")

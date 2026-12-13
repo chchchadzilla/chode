@@ -7,7 +7,7 @@ from . import conscience
 from .config import save_config
 from .security import (command_denied, command_matches_prefix, control_file, dangerous_command, path_inside_cwd,
                        sensitive_path)
-from .tools import tool_def
+from .tools import shell_argv, tool_def
 from .ui import cyan, dim, green, red
 
 FILE_TOOLS = {"write_file", "edit_file"}
@@ -117,7 +117,8 @@ class Permissions:
             return "allow", info
         if self.mode == "edits" and name in FILE_TOOLS:
             return "allow", info
-        if name == "bash" and command_matches_prefix(cmd, self.cfg.get("bash_allow", [])):
+        if name == "bash" and command_matches_prefix(cmd, self.cfg.get("bash_allow", []),
+                                                     shell=shell_argv("", self.cfg.get("shell", "auto"))[0]):
             return "allow", info
         return "prompt", info
 

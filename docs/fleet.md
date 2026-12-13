@@ -137,21 +137,25 @@ Add `--run <id>` to act on a run that is not the newest.
   through a link to somewhere else.
 
 What keep is about to touch is written down and backed up **before the first file is written**. `undo` puts
-those files back exactly (folders it made go, folders it removed come back) and leaves alone any file you
-edited after the keep (it tells you which). If a file is locked half-way through, or you press Ctrl-C, what
+those files back exactly (folders it made go, folders it removed come back, an exec bit you set stays set) and
+leaves alone any file you edited after the keep (it tells you which); like keep, it never writes through a
+link. A second keep never wipes the record of the first: undo comes first. If a file is locked half-way through, or you press Ctrl-C, what
 was already written is put back. If the window is closed in the middle of a keep, the next `chode runs undo`,
 or simply the next keep, puts the project back first.
 
 **What a diff can't carry.** A runner can also change files your ignore rules hide (an edited `.env`, a report
-it wrote into an ignored folder) or write into a folder that is its own git repository. Those are not in its
-diff, so a keep does not bring them over. They are never called "no changes" either: the board says
-`only ignored files`, names them, and leaves the copy alone until you decide. By-products (a `node_modules/` it
-installed, `__pycache__/`, `.coverage`) are not counted as work.
+it wrote into an ignored `data/` or `output/` folder, a new command under `.chode/`), or make a folder that is
+a git repository of its own (`git init`, `git clone`). Those are not in its diff, so a keep does not bring them
+over. They are never called "no changes" either: ignored folders are looked into file by file, the board says
+`only ignored files` and names them, and the copy is left alone until you decide. By-products are not counted
+as work: package and cache folders (`node_modules/`, `__pycache__/`, `.venv/` and the like) and tools' scratch
+files (`.coverage`, `*.pyc`). A folder with such a name that your project tracks files in (a package called
+`venv`, a vendored `node_modules`) is source like any other.
 
 **Drop parks, then removes.** A runner's whole diff is written to `~/.chode/fleet/<project>/trash/` as a patch
-before its copy goes away, and the ignored files it changed are copied next to it (`<run>-<n>.files/`). If
-that cannot be done, or they add up to more than 200 MB, the copy is **not** removed and you are told where it
-is (`chode runs drop <n> --yes` drops it anyway). Parked work is deleted after 14 days. Nothing else is removed
+before its copy goes away, and every ignored file it changed and every repository it made is copied next to it
+(`<run>-<n>.files/`). If that cannot be done, or they add up to more than 200 MB, the copy is **not** removed
+and you are told where it is (`chode runs drop <n> --yes` drops it anyway). Parked work is deleted after 14 days. Nothing else is removed
 without you saying so, with two exceptions that hold no work: a run in which no runner changed anything, and a
 run that was cut off before a single runner started.
 

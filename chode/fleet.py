@@ -66,14 +66,13 @@ def have_git():
     return bool(shutil.which("git"))
 
 
-_junk_file = [None, 0.0]
+_own_ignore = ["", 0.0]
 
 
-def _excludes():
-    """A git "global ignore" file holding the user's own global ignore rules plus JUNK. It has the lowest rank of
-    all ignore rules, so the project's .gitignore still wins, and it never hides a file the project tracks."""
-    if _junk_file[0] and time.time() - _junk_file[1] < 60 and os.path.isfile(_junk_file[0]):
-        return _junk_file[0]
+def _user_ignore_rules():
+    """The user's own global git ignore file, as text (asked for at most once a minute)."""
+    if time.time() - _own_ignore[1] < 60:
+        return _own_ignore[0]
     own = ""
     try:
         cfg = subprocess.run(["git", "config", "--get", "core.excludesFile"], capture_output=True, text=True, timeout=20,
@@ -83,29 +82,36 @@ def _excludes():
             own = src.read_text(encoding="utf-8", errors="replace").rstrip("\n") + "\n"
     except Exception:
         pass
-    FLEET_DIR.mkdir(parents=True, exist_ok=True)
-    f = FLEET_DIR / "ignore"
-    _write_text(f, own + "\n".join(JUNK) + "\n")
-    _junk_file[:] = [f.as_posix(), time.time()]
-    return _junk_file[0]
+    _own_ignore[:] = [own, time.time()]
+    return own
 
 
-def _write_text(path, text):
-    tmp = Path(f"{path}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    try:
-        os.replace(tmp, path)
-    except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+_JUNK_NAMES = frozenset(d for d in SHADOW_SKIP if d != ".git")
+
+
+def _excludes(folder, tracked=()):
+    """Write a git "global ignore" file into `folder`: the user's own global rules, then JUNK, then one re-include
+    for every TRACKED folder that merely has a junk-looking name (a package called `venv`, a vendored
+    node_modules): new files in those are real work. Being the lowest-ranked ignore rules, the project's
+    .gitignore still wins, and a tracked file is never hidden by them."""
+    keep = set()
+    for path in tracked:
+        parts = path.split("/")
+        for i, part in enumerate(parts[:-1]):
+            if part in _JUNK_NAMES:
+                keep.add("/".join(parts[:i + 1]))
+    lines = [_user_ignore_rules().rstrip("\n")] + JUNK
+    lines += ["!/" + re.sub(r"([\\*?\[\]#! ])", r"\\\1", d) + "/" for d in sorted(keep, key=lambda d: (d.count("/"), d))]
+    f = Path(folder) / "chode-ignore"
+    f.write_text("\n".join(x for x in lines if x) + "\n", encoding="utf-8")
+    return f.as_posix()
 
 
 def _git(args, cwd, git_dir=None, work_tree=None, env=None, check=True, timeout=120, stdin_text=None, safe=False,
-         junk=False):
+         excludes=None):
     """Run git; return stdout without the trailing newline. Raises FleetError (with git's own words) when it fails.
-    `safe` is for anything that reads a runner's copy: no file-watcher program, no hooks. `junk`: ignore JUNK."""
+    `safe` is for anything that reads a runner's copy: no file-watcher program, no hooks. `excludes`: an ignore
+    file to use as git's global one (see _excludes)."""
     cmd = ["git"]
     if git_dir:
         cmd += ["--git-dir", str(git_dir)]
@@ -114,8 +120,8 @@ def _git(args, cwd, git_dir=None, work_tree=None, env=None, check=True, timeout=
     cmd += ["-c", "core.quotepath=off", "-c", "advice.addEmbeddedRepo=false"]
     if safe:
         cmd += ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull]
-    if junk:
-        cmd += ["-c", "core.excludesFile=" + _excludes()]
+    if excludes:
+        cmd += ["-c", "core.excludesFile=" + str(excludes)]
     cmd += [str(a) for a in args]
     e = dict(os.environ)
     e.update(env or {})
@@ -182,11 +188,13 @@ def _tree(cwd, git_dir=None, work_tree=None, seed_index=None, safe=False, left_o
             # against the index file's own timestamp, and a fresh timestamp would make it skip that check.
             shutil.copy2(seed_index, idx)
         env = {"GIT_INDEX_FILE": idx}
+        tracked = _git(["ls-files", "-z"], cwd, git_dir=git_dir, work_tree=work_tree, env=env, safe=safe, timeout=300)
+        ignore = _excludes(d, tracked.split("\0"))
         skip = []
         while True:
             try:
                 _git(["add", "-A", "--", "."] + [f":(exclude,top){d}" for d in skip], cwd, git_dir=git_dir,
-                     work_tree=work_tree, env=env, timeout=900, safe=safe, junk=True)
+                     work_tree=work_tree, env=env, timeout=900, safe=safe, excludes=ignore)
                 break
             except FleetError as e:
                 m = _UNBORN.search(str(e))
@@ -282,8 +290,10 @@ def snapshot(cwd=None):
 # it has no remote to push to, and everything it writes stays in its own folder. Removing it is deleting a folder.
 # --------------------------------------------------------------------------
 
-_INHERIT = ("core.autocrlf", "core.eol", "core.safecrlf", "core.filemode", "core.ignorecase", "core.symlinks",
-            "core.longpaths", "core.precomposeunicode", "user.name", "user.email")
+# Only settings about CONTENT and identity come along. The ones that describe the disk (core.ignorecase,
+# core.filemode, core.symlinks, core.precomposeunicode) are worked out by `git init` for the copy's own disk: a
+# repository copied over from a Mac says ignorecase=true on a disk that tells README.md and Readme.md apart.
+_INHERIT = ("core.autocrlf", "core.eol", "core.safecrlf", "core.longpaths", "user.name", "user.email")
 
 
 def _ours(path):
@@ -424,10 +434,12 @@ def _cgit(base, wt, args, **kw):
 _DIFF = ["diff", "--no-renames", "--no-ext-diff", "--no-textconv"]
 
 
-def result_tree(base, wt):
-    """The runner's folder as it is right now, as a tree — whatever the runner did to its own `.git`."""
+def result_tree(base, wt, left_out=None):
+    """The runner's folder as it is right now, as a tree — whatever the runner did to its own `.git`. Folders
+    git cannot record at all (a repository the runner started with `git init` and never committed to) are named
+    in `left_out`."""
     insp = _inspector(base, wt)
-    return _tree(wt, git_dir=insp, work_tree=wt, seed_index=insp / "index", safe=True)
+    return _tree(wt, git_dir=insp, work_tree=wt, seed_index=insp / "index", safe=True, left_out=left_out)
 
 
 def _base_tree(base, wt):
@@ -482,55 +494,80 @@ def nested_repos(base):
 
 _SCRATCH = (".coverage", ".DS_Store", "Thumbs.db", ".eslintcache", "npm-debug.log", "yarn-error.log")
 _SCRATCH_ENDS = (".pyc", ".pyo", ".tmp", ".swp", ".tsbuildinfo")
+_BYPRODUCT_DIRS = frozenset(SHADOW_SKIP)       # package and cache folders: what a tool makes, never anybody's work
 
 
-def unseen(base, wt, tree=None, nested=()):
-    """What a runner left in its copy that a diff cannot show:
-      files — ignored files (by .gitignore, or by the built-in list in a plain folder) that are new or differ from
-              the project's: an edited `.env`, a database a test run wrote to
-      dirs  — by-products, listed only: ignored folders the project doesn't have (node_modules/ after an install)
-              and tools' scratch files (.coverage, *.pyc)
-      repos — git repositories of their own: one the runner made (git init / git clone inside its copy), or one
-              of the project's that it was given empty and then wrote into
-    A runner with `files` or `repos` did something, even when its diff is empty."""
+def _scratch(leaf):
+    return leaf in _SCRATCH or leaf.endswith(_SCRATCH_ENDS)
+
+
+def _same_as_project(base, wt, rel):
+    """Is this file in the runner's copy exactly the project's file of the same name? (Files copied in at the
+    start keep their size and time, so most are answered without reading them.)"""
+    mine, theirs = base.root / rel, Path(wt) / rel
+    try:
+        if mine.is_symlink() or theirs.is_symlink():
+            return mine.is_symlink() and theirs.is_symlink() and os.readlink(mine) == os.readlink(theirs)
+        return mine.is_file() and filecmp.cmp(mine, theirs, shallow=True)
+    except OSError:
+        return False
+
+
+def unseen(base, wt, tree=None, nested=(), left_out=()):
+    """What a runner left in its copy that a diff cannot show. Every list is complete: nothing is cut off.
+      files — every ignored file (by .gitignore, or by the built-in list in a plain folder) that is new or
+              differs from the project's, wherever it is: an edited `.env`, a report written into an ignored
+              `data/` or `output/` folder, a new command file under `.chode/`
+      dirs  — by-products, named only: package and cache folders (node_modules/, __pycache__/, .venv/ …) and
+              tools' scratch files (.coverage, *.pyc)
+      repos — folders that are git repositories of their own and hold something: one the runner made (git init
+              or git clone inside its copy, committed to or not), or one of the project's that it was given
+              empty and then wrote into
+    A runner with `files` or `repos` did something, even when its diff is empty; `drop` parks all of them."""
     wt = Path(wt)
-    out = _cgit(base, wt, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], timeout=300,
-                junk=True)
+    tmp = tempfile.mkdtemp(prefix="chode-ign-")
+    try:
+        ignore = _excludes(tmp, _cgit(base, wt, ["ls-files", "-z"], timeout=300).split("\0"))
+        out = _cgit(base, wt, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], timeout=300,
+                    excludes=ignore)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     files, dirs, repos = [], [], []
     for rel in out.split("\0"):
         name = rel.rstrip("/")
-        if not name or name in NOISE or name.split("/")[0] in (".git", ".chode"):
-            continue
-        if rel.endswith("/"):
-            if not (base.root / name).is_dir():
-                dirs.append(rel)
+        if not name or name in NOISE or name.split("/")[0] == ".git":
             continue
         leaf = name.rsplit("/", 1)[-1]
-        if leaf in _SCRATCH or leaf.endswith(_SCRATCH_ENDS):
-            dirs.append(rel)                    # a tool's scratch file, not anybody's work
+        if not rel.endswith("/"):
+            if _scratch(leaf):
+                dirs.append(rel)
+            elif not _same_as_project(base, wt, rel):
+                files.append(rel)
             continue
-        mine, theirs = base.root / rel, wt / rel
-        try:
-            same = (not mine.is_symlink() and not theirs.is_symlink() and mine.is_file()
-                    and filecmp.cmp(mine, theirs, shallow=False))
-        except OSError:
-            same = False
-        if not same:
-            files.append(rel)
+        if leaf in _BYPRODUCT_DIRS:
+            dirs.append(rel)
+            continue
+        for dirpath, dirnames, filenames in os.walk(wt / name):      # an ignored folder is looked INTO: file by file
+            links = [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]
+            dirnames[:] = [d for d in dirnames if d not in _BYPRODUCT_DIRS and d not in links]
+            for fn in filenames + links:
+                inner = os.path.relpath(os.path.join(dirpath, fn), wt).replace(os.sep, "/")
+                if inner not in NOISE and not _scratch(fn) and not _same_as_project(base, wt, inner):
+                    files.append(inner)
     for path, _status, _old, _new, _om, new_mode in _raw(base, wt, tree or result_tree(base, wt)):
         if new_mode == "160000":
             repos.append(path + "/")
-    for path in nested:
+    for path in list(nested) + list(left_out):
         try:
             if path + "/" not in repos and any((wt / path).iterdir()):
                 repos.append(path + "/")
         except OSError:
             pass
-    return {"files": sorted(files)[:200], "dirs": sorted(dirs)[:200], "repos": sorted(repos)[:200]}
+    return {"files": sorted(set(files)), "dirs": sorted(set(dirs)), "repos": sorted(set(repos))}
 
 
 def park_unseen(base, wt, dest, found, force=False):
-    """Copy the ignored files and own-repository folders a runner made into `dest` before its copy goes away.
+    """Copy EVERY ignored file and own-repository folder a runner made into `dest` before its copy goes away.
     Returns the folder, or None when there was nothing. Raises when it is too much to copy (unless `force`)."""
     wt, dest = Path(wt), Path(dest)
     items = [f for f in found["files"]] + [r.rstrip("/") for r in found["repos"]]
@@ -541,8 +578,9 @@ def park_unseen(base, wt, dest, found, force=False):
     if total > PARK_MAX_MB * 1e6:
         if force:
             return None
-        raise FleetError(f"it also holds {total / 1e6:.0f} MB that a diff can't carry ({', '.join(items[:5])}), more than "
-                         f"the {PARK_MAX_MB} MB the trash takes. Copy what you want out of it, then drop it with --yes")
+        raise FleetError(f"it also holds {total / 1e6:.0f} MB in {len(items)} files that a diff can't carry "
+                         f"({', '.join(items[:5])}{' …' if len(items) > 5 else ''}), more than the {PARK_MAX_MB} MB the "
+                         "trash takes. Copy what you want out of it, then drop it with --yes")
     for i in items:
         src, dst = wt / i, dest / i
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -655,9 +693,11 @@ def plan_keep(base, wt, tree=None):
             return kind == ("link" if mode == "120000" else "file") and cur == blob
 
         over_dir = False
-        if "160000" in (old_mode, new_mode):
+        if "\ufffd" in path:
+            state = "clash"                     # a name that is not valid UTF-8: it can't be found again on disk
+        elif "160000" in (old_mode, new_mode):
             state = "skip"
-        elif old and old == new:                # only the executable bit changed
+        elif old and old == new and {old_mode, new_mode} <= {"100644", "100755"}:   # only the executable bit changed
             f = base.root / path
             same_bit = os.name == "nt" or (kind == "file" and os.access(f, os.X_OK) == (new_mode == "100755"))
             state = "clash" if kind != "file" else ("same" if same_bit else "chmod")
@@ -752,11 +792,14 @@ def _put_back(base, undo_dir, manifest, force=()):
     restored, skipped = [], []
     for e in reversed(files):
         target = root / e["path"]
+        if any(_kind(root / anc) not in ("dir", "none") for anc in _parents(e["path"])):
+            skipped.append(e["path"])           # the way there now leads through a file or a symlink: hands off
+            continue
         kind = _kind(target)
         try:
-            if kind == "dir" and e["path"] in made and not any(target.iterdir()):
-                os.rmdir(target)                # a folder the keep made, emptied again by the entries undone so far
-                kind = "none"
+            if kind == "dir" and e["path"] in made:
+                _drop_made(root, target, made)  # folders the keep made here, emptied by the entries undone so far
+                kind = _kind(target)
             cur = now[e["path"]][1] if kind == now[e["path"]][0] else None
             if e["op"] == "chmod":
                 if kind != "file":
@@ -764,7 +807,10 @@ def _put_back(base, undo_dir, manifest, force=()):
                     continue
                 os.chmod(target, e["mode"])
             elif (kind, cur) == (e["was"], e["was_id"]) or (e["was"] == "dir" and kind in ("dir", "none")):
-                pass                            # never written (the keep was cut off before it), or already put back
+                # never written (the keep was cut off before it), or already put back; the folders the keep made
+                # on the way to it still go
+                if e["was"] == "none":
+                    _prune_up(root, target.parent, only=made)
             elif ((kind, cur) != (e["now"], e["now_id"]) and e["path"] not in force
                   and not (kind == "none" and e["was"] in ("file", "link"))):
                 skipped.append(e["path"])       # edited since the keep
@@ -790,7 +836,23 @@ def _put_back(base, undo_dir, manifest, force=()):
             os.rmdir(root / rel)
         except OSError:
             pass
+    for rel in manifest.get("dirs_removed") or []:      # empty folders of yours that stood where a file was put
+        try:
+            if all(_kind(root / anc) in ("dir", "none") for anc in _parents(rel) + [rel]):
+                (root / rel).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
     return restored, skipped
+
+
+def _drop_made(root, folder, made):
+    """Remove `folder` and the folders inside it — only those the keep itself made, and only while empty."""
+    for dirpath, _dirnames, _filenames in os.walk(folder, topdown=False):
+        if os.path.relpath(dirpath, root).replace(os.sep, "/") in made:
+            try:
+                os.rmdir(dirpath)
+            except OSError:
+                pass
 
 
 def unfinished_keep(undo_dir):
@@ -799,9 +861,10 @@ def unfinished_keep(undo_dir):
     return m if m and not m.get("done", True) else None
 
 
-def keep(base, wt, undo_dir, tree=None):
+def keep(base, wt, undo_dir, tree=None, note=None):
     """Bring the runner's work into the project. All or nothing: when a file can't be merged, nothing is written.
-    Returns {"ok", "applied": [paths], "merged": [paths], "conflicts": [paths], "error"}."""
+    Returns {"ok", "applied": [paths], "merged": [paths], "conflicts": [paths], "error"}. `note` is stored with
+    the undo record (which runner this was)."""
     wt, undo_dir = Path(wt), Path(undo_dir)
     fail = {"ok": False, "applied": [], "merged": [], "conflicts": [], "error": ""}
     left = unfinished_keep(undo_dir)
@@ -826,11 +889,18 @@ def keep(base, wt, undo_dir, tree=None):
     todo = [r for r in plan if r["state"] in ("take", "merge", "chmod")]
     removals = sorted((r for r in todo if r["state"] == "take" and r["new"] is None), key=lambda r: -r["path"].count("/"))
     order = removals + [r for r in todo if not (r["state"] == "take" and r["new"] is None)]    # deepest removals first
+    earlier = _read_json(undo_dir / "manifest.json")
+    if earlier and earlier.get("done", True):
+        # The record of a keep that finished is the only way back to the files it replaced. It is never wiped
+        # to make room for another keep: with nothing to do this one is already in, otherwise undo comes first.
+        if not todo:
+            return {"ok": True, "applied": [], "merged": [], "conflicts": [], "error": ""}
+        return dict(fail, error="an earlier keep from this run is still in your project; `chode runs undo` first")
     if undo_dir.exists():
         shutil.rmtree(undo_dir, ignore_errors=True)
     undo_dir.mkdir(parents=True, exist_ok=True)
     was = _now(base, [r["path"] for r in order])
-    files, made = [], []
+    files, made, emptied = [], [], []
     for i, r in enumerate(order):                # 1. write down what is there and what will be, before touching anything
         target, src = base.root / r["path"], wt / r["path"]
         e = {"path": r["path"], "op": "write", "was": was[r["path"]][0], "was_id": was[r["path"]][1], "backup": None}
@@ -855,8 +925,11 @@ def keep(base, wt, undo_dir, tree=None):
             for anc in _parents(r["path"]):
                 if anc not in made and _kind(base.root / anc) != "dir":
                     made.append(anc)
+            if e["was"] == "dir":               # the folders inside it go too: written down so undo brings them back
+                for dirpath, _dn, _fn in os.walk(target):
+                    emptied.append(os.path.relpath(dirpath, base.root).replace(os.sep, "/"))
         files.append(e)
-    manifest = {"ts": time.time(), "done": False, "files": files, "dirs_made": made}
+    manifest = {"ts": time.time(), "done": False, "files": files, "dirs_made": made, "dirs_removed": emptied, "note": note}
     _write_json(undo_dir / "manifest.json", manifest)   # on disk BEFORE the first write: a keep cut off can be undone
     busy = None
     try:                                         # 2. write: removals first (a file may be making way for a folder)
@@ -879,6 +952,7 @@ def keep(base, wt, undo_dir, tree=None):
                 if r["mode_changed"]:
                     shutil.copymode(src, target)
                 continue
+            yours = stat.S_IMODE(os.lstat(target).st_mode) if k == "file" else None
             if k == "dir":
                 _clear_folder(target)            # emptied by the removals above, or this stops right here
             elif k != "none":
@@ -888,6 +962,8 @@ def keep(base, wt, undo_dir, tree=None):
                 os.symlink(os.readlink(src), target)
             else:
                 shutil.copy2(src, target)
+                if yours is not None and not r["mode_changed"]:
+                    os.chmod(target, yours)      # the runner didn't touch the mode: an exec bit you set stays yours
     except BaseException as ex:                  # a locked file, a full disk, Ctrl-C: put back what was written
         try:
             _r, skipped = _put_back(base, undo_dir, manifest, force=(busy,))
@@ -900,7 +976,7 @@ def keep(base, wt, undo_dir, tree=None):
         why = f"{ex.filename or ''}: {ex.strerror or ex}".strip(": ")
         if skipped:
             why += " — and not everything could be put back; `chode runs undo` tries again"
-        return dict(fail, error=why)
+        return dict(fail, error=why, partial=bool(skipped))
     manifest["done"] = True
     _write_json(undo_dir / "manifest.json", manifest)
     return {"ok": True, "applied": [r["path"] for r in todo if r["state"] in ("take", "chmod")],
@@ -1488,10 +1564,11 @@ class Run:
         hit = self._cache.get(n)
         if hit and hit[0] == stamp and not fresh:
             return hit[1:]
-        tree = result_tree(self.base, wt)       # a failure here must be seen: it is NOT "no changes"
+        left = []
+        tree = result_tree(self.base, wt, left)  # a failure here must be seen: it is NOT "no changes"
         rows = changes(self.base, wt, tree)
         # what a diff can't show only matters once the runner has stopped (it decides whether anything is cleared)
-        un = unseen(self.base, wt, tree, self.meta.get("nested") or ()) if status not in LIVE else NOTHING_UNSEEN
+        un = unseen(self.base, wt, tree, self.meta.get("nested") or (), left) if status not in LIVE else NOTHING_UNSEEN
         self._cache[n] = (stamp, rows, un)
         return rows, un
 
@@ -1519,7 +1596,9 @@ class Run:
                 "plan": st.get("plan", False), "error": st.get("error", ""), "final": st.get("final", ""),
                 "files": len(rows), "added": sum(r["added"] for r in rows), "deleted": sum(r["deleted"] for r in rows),
                 "kept": self.meta.get("kept") == n, "gone": self.worktree(n) is None, "unread": unread,
-                "unseen": un, "hidden": len(un["files"]) + len(un["repos"])}
+                # a short view for the board and the Deck; `Run.unseen(n)` has every name
+                "unseen": {k: un[k][:20] for k in ("files", "dirs", "repos")},
+                "hidden": len(un["files"]) + len(un["repos"])}
 
     def summaries(self, with_changes=True):
         return [self.summary(n, with_changes) for n in self.numbers()]
@@ -1581,6 +1660,9 @@ class Run:
             _kill_leftovers(self.dir / str(n))
             return False
         p = _procs.get((str(self.dir), int(n)))
+        if p is not None and p.poll() is not None:
+            _procs.pop((str(self.dir), int(n)), None)   # ours ended long ago; whoever runs now was started elsewhere,
+            p = None                                    # and is found through the state file, never through this pid
         end = time.time() + 3
         while p is None and not st.get("pid") and time.time() < end:    # started a moment ago, from another window
             time.sleep(0.1)
@@ -1624,9 +1706,15 @@ class Run:
         wt = self.worktree(n)
         if not wt:
             raise FleetError(f"runner {n}'s copy of the project is gone (it was dropped)")
-        if self.meta.get("kept") and (self._undo_dir() / "manifest.json").exists():
-            raise FleetError(f"runner {self.meta['kept']} was already kept from this run — undo that first if you want this one instead")
-        r = keep(self.base, wt, self._undo_dir(), tree=result_tree(self.base, wt))
+        earlier = _read_json(self._undo_dir() / "manifest.json")
+        if earlier and earlier.get("done", True):
+            # the record on disk decides, not run.json: a keep can finish a moment before its note is written
+            who = self.meta.get("kept") or (earlier.get("note") or {}).get("runner")
+            if who and not self.meta.get("kept"):
+                self.meta["kept"] = who
+                _write_json(self.dir / "run.json", self.meta)
+            raise FleetError(f"runner {who or '?'} was already kept from this run — undo that first if you want this one instead")
+        r = keep(self.base, wt, self._undo_dir(), tree=result_tree(self.base, wt), note={"runner": n})
         if r["ok"]:
             self.meta["kept"] = n
             _write_json(self.dir / "run.json", self.meta)
@@ -1651,8 +1739,9 @@ class Run:
         if wt:
             trash = self.dir.parent / "trash"
             try:
-                tree = result_tree(self.base, wt)
-                found = unseen(self.base, wt, tree, self.meta.get("nested") or ())
+                left = []
+                tree = result_tree(self.base, wt, left)
+                found = unseen(self.base, wt, tree, self.meta.get("nested") or (), left)
                 extra = park_unseen(self.base, wt, trash / f"{self.id}-{n}.files", found, force=force)
                 parked = str(trash / f"{self.id}-{n}.patch")
                 if not park(self.base, wt, parked, tree):

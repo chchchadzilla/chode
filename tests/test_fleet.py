@@ -75,7 +75,7 @@ def test_runner_work_is_seen_kept_and_undone(project):
     d = fleet.diff(base, path)
     assert "+six" in d and "made.py" in d and "+six" in fleet.diff(base, path, "app.py") and "made.py" not in fleet.diff(base, path, "app.py")
     status_before = git(["status", "--porcelain"], repo)
-    undo = repo.parent / "undo"
+    undo = (repo.parent / f"undo-{repo.name}")
     r = fleet.keep(base, path, undo)
     assert r["ok"] and sorted(r["applied"]) == ["app.py", "made.py", "sub/util.py"] and not r["merged"]
     assert (repo / "app.py").read_text(encoding="utf-8").endswith("six\n") and (repo / "made.py").exists()
@@ -97,21 +97,21 @@ def test_keep_merges_your_edits_or_writes_nothing(project):
     # meanwhile the user edits a different line of the same file → merged, both edits survive
     (repo / "app.py").write_text("ONE by user\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
     assert {x["path"]: x["state"] for x in fleet.plan_keep(base, path)} == {"app.py": "merge", "extra.py": "take"}
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert r["ok"] and r["merged"] == ["app.py"] and r["applied"] == ["extra.py"]
     assert (repo / "app.py").read_text(encoding="utf-8") == "ONE by user\ntwo\nthree\nfour\nFIVE by runner\n"
-    u = fleet.undo_keep(base, repo.parent / "undo")
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     assert (repo / "app.py").read_text(encoding="utf-8") == "ONE by user\ntwo\nthree\nfour\nfive\n" and not (repo / "extra.py").exists()
     # … but when both changed the same line, nothing at all is written (not even the files that were fine)
     (repo / "app.py").write_text("one\ntwo\nthree\nfour\nfive by USER\n", encoding="utf-8")
-    r = fleet.keep(base, path, repo.parent / "undo2")
+    r = fleet.keep(base, path, (repo.parent / f"undo2-{repo.name}"))
     assert not r["ok"] and r["conflicts"] == ["app.py"]
     assert (repo / "app.py").read_text(encoding="utf-8") == "one\ntwo\nthree\nfour\nfive by USER\n" and not (repo / "extra.py").exists()
     # a file the runner deleted but the user edited is a clash, never a silent delete
     path2, _ = wt_for(base)
     (path2 / "sub" / "util.py").unlink()
     (repo / "sub" / "util.py").write_text("x = 2  # user\n", encoding="utf-8")
-    r = fleet.keep(base, path2, repo.parent / "undo3")
+    r = fleet.keep(base, path2, (repo.parent / f"undo3-{repo.name}"))
     assert not r["ok"] and r["conflicts"] == ["sub/util.py"] and (repo / "sub" / "util.py").exists()
 
 
@@ -122,9 +122,9 @@ def test_undo_leaves_files_you_edited_after_the_keep(project):
     path, _ = wt_for(base)
     (path / "app.py").write_text("runner\n", encoding="utf-8")
     (path / "b.py").write_text("b\n", encoding="utf-8")
-    assert fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     (repo / "app.py").write_text("runner + my later edit\n", encoding="utf-8")
-    u = fleet.undo_keep(base, repo.parent / "undo")
+    u = fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     assert u["skipped"] == ["app.py"] and u["restored"] == ["b.py"]
     assert (repo / "app.py").read_text(encoding="utf-8") == "runner + my later edit\n" and not (repo / "b.py").exists()
 
@@ -145,7 +145,7 @@ def test_a_failed_write_puts_everything_back(project, monkeypatch):
                 raise PermissionError(13, "file is open in another program", str(dst))
         return real(src, dst, **kw)
     monkeypatch.setattr(fleet.shutil, "copy2", flaky)
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     monkeypatch.setattr(fleet.shutil, "copy2", real)
     assert not r["ok"] and "open in another program" in r["error"]
     assert (repo / "app.py").read_text(encoding="utf-8").startswith("one\n") and (repo / "sub" / "util.py").read_text(encoding="utf-8") == "x = 1\n"
@@ -169,13 +169,13 @@ def test_a_plain_folder_never_gets_a_dot_git(tmp_path_factory, monkeypatch):
     (path / "app.py").write_text("hello\nworld\n", encoding="utf-8")
     (path / "new.py").write_text("n\n", encoding="utf-8")
     assert sorted(r["path"] for r in fleet.changes(base, path)) == ["app.py", "new.py"]
-    r = fleet.keep(base, path, folder.parent / "undo-plain")
+    r = fleet.keep(base, path, (folder.parent / f"undo-plain-{folder.name}"))
     assert r["ok"] and (folder / "new.py").exists() and (folder / "app.py").read_text(encoding="utf-8") == "hello\nworld\n"
     assert not (folder / ".git").exists()
     again = fleet.snapshot(folder)
     assert again.shadow == base.shadow and again.commit != base.commit
     assert fleet.snapshot(folder).commit == again.commit             # unchanged folder → same snapshot, no new commit
-    assert fleet.undo_keep(base, folder.parent / "undo-plain")["ok"] and not (folder / "new.py").exists()
+    assert fleet.undo_keep(base, (folder.parent / f"undo-plain-{folder.name}"))["ok"] and not (folder / "new.py").exists()
 
 
 def test_a_repo_with_no_commits_and_a_subfolder_start(project):
@@ -250,11 +250,11 @@ def test_windows_line_endings_survive_a_keep(project):
     assert (path / "win.txt").read_bytes() == b"one\r\ntwo\r\nthree\r\nfour\r\n"
     (path / "win.txt").write_bytes(b"one\r\ntwo\r\nthree\r\nFOUR\r\n")
     assert [r["path"] for r in fleet.changes(base, path)] == ["win.txt"]
-    assert fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     assert (repo / "win.txt").read_bytes() == b"one\r\ntwo\r\nthree\r\nFOUR\r\n"
-    fleet.undo_keep(base, repo.parent / "undo")
+    fleet.undo_keep(base, (repo.parent / f"undo-{repo.name}"))
     (repo / "win.txt").write_bytes(b"ONE\r\ntwo\r\nthree\r\nfour\r\n")        # the user edits too → merged, still CRLF
-    r = fleet.keep(base, path, repo.parent / "undo")
+    r = fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))
     assert r["ok"] and r["merged"] == ["win.txt"]
     assert (repo / "win.txt").read_bytes() == b"ONE\r\ntwo\r\nthree\r\nFOUR\r\n"
 
@@ -272,11 +272,11 @@ def test_binary_files_and_the_executable_bit(project):
     (path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(64)))
     rows = {r["path"]: r for r in fleet.changes(base, path)}
     assert rows["logo.png"]["binary"] and "run.sh" in rows
-    assert fleet.keep(base, path, repo.parent / "undo")["ok"]
+    assert fleet.keep(base, path, (repo.parent / f"undo-{repo.name}"))["ok"]
     assert os.access(repo / "run.sh", os.X_OK) and (repo / "logo.png").read_bytes().endswith(bytes(range(64)))
     (repo / "logo.png").write_bytes(b"user's own new logo")           # both changed a binary → clash, nothing written
     (path / "logo.png").write_bytes(b"runner's second logo")
-    r = fleet.keep(base, path, repo.parent / "undo2")
+    r = fleet.keep(base, path, (repo.parent / f"undo2-{repo.name}"))
     assert not r["ok"] and r["conflicts"] == ["logo.png"] and (repo / "logo.png").read_bytes() == b"user's own new logo"
 
 
