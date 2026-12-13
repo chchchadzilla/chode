@@ -479,6 +479,7 @@ def make_handler(deck):
                 return self._send(404, {"error": "not found"})
             n = int(self.headers.get("Content-Length") or 0)
             if n > UPLOAD_MAX * 2:
+                self.close_connection = True     # the body is not read: nothing left on this connection may be parsed
                 return self._send(413, {"error": "too large"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")

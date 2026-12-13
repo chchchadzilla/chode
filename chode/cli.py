@@ -13,7 +13,7 @@ from .ui import bold, collision_intro, dim, red, set_theme, static_banner, yesno
 COMMANDS = ("chat", "menu", "setup", "doctor", "health", "import", "migrate", "plans", "ride", "order", "backup",
             "index", "search", "banner", "ship", "release", "gui", "mcp-serve", "skills", "memory", "ledger",
             "conscience", "about", "version", "fix", "lifeline", "sampling", "tune", "why", "cans", "fleet-runner",
-            "race", "side", "runs")
+            "race", "side", "runs", "privacy", "uninstall", "sessions")
 
 EPILOG = f"""commands:
   chat            talk to CHODE (default when piping or with -p)
@@ -40,6 +40,9 @@ EPILOG = f"""commands:
   fix             the connection doctor: finds a model that answers and fixes the config for you
   why             test the model connection; if it fails, the full walkthrough of what to do
   cans            your stack of tuna cans (ship = 1, release = a six-pack)
+  sessions [words]   this project's saved sessions; with words, the ones that mention them (said, or done by a tool)
+  privacy         every address CHODE can contact with your config, and what it keeps on this computer
+  uninstall       remove CHODE: shortcuts, and (only if you say so) ~/.chode; prints the last command to paste
   lifeline        show what CHODE can fall back to on this machine (keys · local servers · free)
   skills [add|remove] · memory [export|clear] · ledger · conscience · doctor · health
 
@@ -371,6 +374,27 @@ def main(argv=None):
     elif cmd == "cans":
         from . import cans
         print(cans.shelf())
+    elif cmd == "privacy":
+        from .privacy import report
+        print(report(cfg))
+    elif cmd == "uninstall":
+        from .privacy import uninstall
+        uninstall(cfg, args.cmd_args)
+    elif cmd == "sessions":
+        import time
+        from .session import search_sessions
+        q = " ".join(a for a in args.cmd_args if not a.startswith("--"))
+        found = search_sessions(q, limit=30)
+        if "--json" in args.cmd_args:
+            import json
+            print(json.dumps(found))
+        elif not found:
+            print(dim(f"  no saved session here mentions \"{q}\"" if q else "  no saved sessions for this folder yet"))
+        else:
+            for s in found:
+                print(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(s['ts']))}  ({s['messages']} msgs)  {s['title'][:70]}"
+                      + (dim(f"\n       …{s['snippet']}…") if s["snippet"] else ""))
+            print(dim("\n  open one: chode, then /resume " + (q or "<words>")))
     elif cmd == "lifeline":
         from . import lifeline
         print(bold("\n  🪢 lifeline — what can answer on this machine\n"))

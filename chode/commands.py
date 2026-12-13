@@ -39,6 +39,7 @@ HELP = """
   {h}Session{r}     /undo   /resume [words to find]   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
   {h}Apps{r}        /gui   /ride claude|codex|gemini   /import [path…] [--drives]   /doctor   /theme [color]   /intro   /help   /exit
   {h}Lifeline{r}    /fix (repair the model connection)   /why (what went wrong, in full)   /login [claude|codex|gemini]   /lifeline   /provider keep
+  {h}Trust{r}       /privacy (every address CHODE can contact, and what it keeps)   /permissions   /ledger
   {h}Fleet{r}       /race <task> (several brains, each in a private copy; keep the best)   /side <task> (one, in the background)
               /runs · /runs board · /runs diff 2 · /runs keep 2 · /runs drop all · /runs tell 2 <more> · /runs stop · /runs undo
   {h}Cans{r}        /cans (your stack: /ship = 1 can, /release = a six-pack)
@@ -560,6 +561,10 @@ def handle_slash(cmd, ctx):
         from . import board
         board.cmd_runs(cfg, (["board"] if name == "board" else []) + rest)
 
+    elif name == "privacy":
+        from .privacy import report
+        print(report(dict(cfg, provider=client.provider)))
+
     elif name in ctx.custom_cmds:
         return True, ctx.custom_cmds[name]["template"].replace("$ARGUMENTS", rest_raw)
 
@@ -587,4 +592,4 @@ SLASH_NAMES = ["/help", "/mode", "/model", "/models", "/provider", "/skills", "/
                "/forget", "/conscience", "/ledger", "/status", "/order", "/about", "/tidy", "/backup", "/ship", "/release",
                "/banner", "/index", "/search", "/import", "/plans", "/ride", "/gui", "/doctor", "/diff", "/git", "/theme",
                "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/race", "/side",
-               "/runs", "/board", "/sessions", "/exit"]
+               "/runs", "/board", "/sessions", "/privacy", "/exit"]
