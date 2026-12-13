@@ -3,6 +3,81 @@
 All notable changes to CHODE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](https://semver.org/).
 
+## [2.0.1] - 2026-12-13
+
+**Race.** Written after taking Orca (the desktop "agent IDE", v1.4.308) apart: its docs, its source, and what its
+users report. Orca's own docs call racing several agents on one task its "killer move", and then list seven steps
+to do by hand. In CHODE it is one command, and the things Orca's issue tracker shows going wrong around it (work
+lost to shared git state, runs that fail silently, hidden processes, a default of no permission prompts) are
+designed out. Each bullet below says which.
+
+### Added
+- **`chode race "<task>"`** (and `/race`). One task goes to several brains at once: the one in use plus the others
+  you set up (a signed-in subscription, a key, a local server), or the ones you name with `--with claude,codex`.
+  With a single brain, two runners take different approaches. A live board shows each runner; when they finish
+  you see what each one did and keep one. `--check "<cmd>"` runs your tests in every runner's copy. `--json`
+  for scripts. A race never sends your project to a brain you didn't set up.
+- **`chode side "<task>"`** (and `/side`). One runner in the background while you keep working; the next prompt
+  tells you when it needs you or has finished.
+- **`chode runs`** (and `/runs`): `board`, `diff`, `keep`, `undo`, `tell`, `stop`, `drop`, `clean`, `trash`.
+- **A runner works in a private repository, not a git worktree.** It is made from a snapshot of the folder as
+  it is (uncommitted and untracked files included) without touching your index, HEAD, branches or stash, and it
+  only reads the project's history. Its stash, branches and config are its own, it has nowhere to push, and
+  nothing it writes lands in your repo. (Worktrees share one stash: an open Orca issue describes one agent's
+  stash command affecting another's work.) A plain folder works too and gets no `.git`.
+- **Keep is all or nothing, and can be undone.** A file is replaced only where it is still what the runner
+  started from; where you edited too, it is merged line by line; if that would conflict, nothing is written.
+  `undo` puts your files back and leaves alone anything you changed since.
+- **Drop parks first.** A runner's whole diff is saved as a patch for 14 days before its copy is removed; if it
+  cannot be saved, the copy stays. Nothing is deleted on a rule or a timer.
+- **Exact state, six words:** Needs you, Working, Done, Failed, Stopped, Stale. A runner reports through files it
+  writes itself, so a dead runner is *Stale*, never "ready". Its permission requests appear on the board and in
+  the Deck; in `ask` mode a runner may edit its own copy and still asks before every command.
+- **No hidden runners.** A runner is one process that ends with its turn. Leaving a session with runners still
+  working asks what to do with them, and `chode runs` lists every one with the disk its copy uses.
+- **The Deck is the fleet's wall.** Every runner of a run side by side with Allow and Deny on the card; counts in
+  the header, the tab title and the tab icon; a runner's changes as a diff where you click a line number, write
+  notes and send them back with the code they point at; keep, undo, drop, stop and tell; Race and Side from the
+  composer; a stop button for the session; history with search and resume; file attach by drop; a search palette
+  (Ctrl K); one settings sheet; a phone layout; dark and light. One page, no framework, nothing from the network
+  (now enforced by a Content-Security-Policy header).
+- **`chode privacy`** (and `/privacy`): every address CHODE can contact with your settings, worked out from the
+  live config. A test holds every host name in the source to an allow-list.
+- **`chode uninstall`**: removes the shortcuts the installer made, stops live runners, asks before deleting
+  `~/.chode`, prints the one command that removes the program.
+- **`chode sessions [words]`**, and `/resume <words>`: find a past session by what was said or by what the tools
+  did (a file name, a command).
+- **A landing page** (`site/index.html`) that is one request and 23 KB: what CHODE is in plain words, the
+  install line, a real dated transcript, what each brain costs, and a dated, sourced comparison with Orca that
+  also says where Orca is the bigger tool.
+
+### Changed
+- **Windows install is one paste.** `install.ps1` gets Python for you when there is none (winget, or the
+  python.org installer, which it runs only if it is signed by the Python Software Foundation), installs into a
+  per-user Python so `chode` lands on the PATH, and leaves a **CHODE** shortcut on the Desktop and in the Start
+  menu plus a `Documents\CHODE` folder. No registry edits, no PATH edits of its own.
+- **`install.sh` no longer needs git**, checks for Python 3.9+, and on a locked system Python (Debian, Ubuntu,
+  Homebrew) makes a private environment instead of printing pip's `externally-managed-environment` error.
+- **A permission card in the Deck waits for you.** It used to be denied after 15 minutes.
+- The README's start section is three steps and says "press Enter": the first run needs no setup.
+
+### Fixed
+- **A runner's work could be read as "no changes" and cleared away.** CHODE's own search index adds `.chode/` to
+  `.gitignore`, and git refuses a pathspec that points into an ignored folder; the failure was swallowed. Found by
+  racing two runners on a real Claude subscription, before release. Reading changes no longer uses that pathspec,
+  a failure to read them is shown and never treated as empty, and a copy whose changes cannot be parked is never
+  removed.
+- **An edit made in the same second as a checkout could be missed** by change detection (git's stat cache).
+- The Deck: an oversized upload left its body on the connection; markdown links now open with `noreferrer`.
+
+### Notes
+- Verified here: 188 tests; the Deck driven in headless Chromium (race, review notes, keep, undo, stop,
+  phone layout); a real two-runner race on a Claude subscription; `install.sh` and `install.ps1` run with stand-in
+  commands under sh and PowerShell 7.
+- Not verified: anything on a real Windows machine (winget, the python.org installer, shortcut creation, Windows
+  PowerShell 5.1 itself, runners when the terminal closes); races on Codex and Gemini subscriptions.
+- Not in this release: Orca's phone app, bots and connectors, built-in browser and computer use.
+
 ## [2.0.0] - 2026-12-12
 
 **CHODE 2 — thiccer, shorter, more tuna cans.** The Plan Bridge was rebuilt after "it's giving errors when trying to

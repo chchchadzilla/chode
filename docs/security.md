@@ -53,3 +53,20 @@ for `/undo`. Backups are tarballs of the project only. Restores never overwrite 
 
 Sandbox the shell (use `plan`/`ask`, a container, or hooks for that), guarantee redaction of
 every secret format, or vet MCP servers you add.
+
+## What CHODE talks to
+
+Nothing phones home: there is no telemetry, no crash reporting, no update check and no account.
+
+`chode privacy` (or `/privacy`) prints, for your settings on this computer: the brain you chose and where its
+traffic goes, what the lifeline may fall back to and in which order, the tool servers you added, and what is
+contacted only when you use a feature (`web_fetch`, `/ship`, image generation, `skills add`). It is worked out
+from the live config, and `tests/test_board.py` holds every host name in the source to an allow-list, so a new
+address cannot appear without failing a test.
+
+A race or side task uses the same brains, one per runner, and never a brain you didn't set up. The Deck's page
+loads nothing from the internet and talks only to `127.0.0.1`.
+
+`chode uninstall` removes the shortcuts the Windows installer made, stops live runners, asks before deleting
+`~/.chode` (your config with any keys, sessions, memory, backups), and prints the one command that removes the
+program itself.

@@ -10,8 +10,9 @@ Start with the [README](../README.md). Then:
 - [import.md](import.md) — what `chode import` scans and what it becomes
 - [order.md](order.md) — the audit, the scaffold, backups, ABOUT.md
 - [memory.md](memory.md) — instruction files, episodic memory, reflection, conscience & ledger
-- [security.md](security.md) — modes, guards, redaction, ledger
-- [gui.md](gui.md) — the Deck
+- [security.md](security.md) — modes, guards, redaction, ledger, `chode privacy`
+- [fleet.md](fleet.md) — `chode race`, `chode side`, `chode runs`: several brains at once, each in its own private copy; keep, undo, drop
+- [gui.md](gui.md) — the Deck: the wall of runners, review notes on a diff, stop, history search
 - [extending.md](extending.md) — skills, custom commands, agent personas, hooks, MCP
 
 Also: [ABOUT.md](../ABOUT.md) (story + marketing copy), [CHANGELOG.md](../CHANGELOG.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md).
