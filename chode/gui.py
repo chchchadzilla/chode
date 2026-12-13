@@ -343,6 +343,10 @@ class Deck:
 
     def start_run(self, task, kind="race", n=None, with_=None, check=None):
         from . import board
+        no = board.not_a_task(task.split(None, 1)[0] if (task or "").strip() else "", kind)
+        if no:
+            raise board.FleetError(f"{task.split(None, 1)[0]} is an option, not a task. Nothing was started. "
+                                   "Type what the runners should do; options go first: -n 3 --with claude,codex --check \"pytest -q\"")
         check = (check if check is not None else (self.cfg.get("fleet") or {}).get("check")) if kind == "race" else None
         run = board.start(self.live_cfg(), task, kind=kind, n=n, with_=with_ or None, check=check or None)
         self.repl.fleet_runs.append(run.id)

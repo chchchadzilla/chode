@@ -557,6 +557,10 @@ def handle_slash(cmd, ctx):
                       f"\n  options go first: /{name} -n 3 --with claude,codex,pollinations --check \"pytest -q\" <task>"))
             return True, None
         task, opt = board.split_task(rest_raw)
+        no = board.not_a_task(task.split(None, 1)[0] if task else "", name)
+        if no:
+            print(no[1].replace("chode " + name, "/" + name) if no[0] else red("  ✗ " + no[1].replace("chode " + name, "/" + name)))
+            return True, None
         live = dict(cfg, provider=client.provider, model=client.model)       # what this session is using right now
         argv = [task] + [x for k, v in opt.items() for x in ([f"--{k.replace('_', '-')}"] if v is True else [("-n" if k == "n" else f"--{k}"), str(v)])]
         run = board.cmd_race(live, argv, kind=name, interactive=getattr(ui, "name", "") != "web")

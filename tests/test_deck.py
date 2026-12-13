@@ -245,6 +245,10 @@ def test_a_race_from_the_page_to_keep_and_undo(deck):
 
 def test_slash_race_starts_a_run_and_small_doors_stay_shut(deck):
     repo, d, c, m = deck
+    for bad in (c.post("send", {"message": "/race --help"}), c.post("send", {"message": "/side -n 2 --bogus fix it"}),
+                c.post("fleet/start", {"task": "--help", "kind": "race"})):      # an option is never a task
+        assert not bad["ok"] and "is an option, not a task. Nothing was started" in bad["error"], bad
+    assert c.get("fleet")["runs"] == []
     out = c.post("send", {"message": "/side add a file"})
     assert out["ok"] and out["run"]
     c.until(lambda: c.get("fleet")["counts"]["done"] == 1, secs=90)
