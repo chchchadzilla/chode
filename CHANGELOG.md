@@ -3,6 +3,18 @@
 All notable changes to CHODE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **`chode race --help` started a race.** The word `--help` was taken as the task, so the project was copied,
+  sent to the brains and the quota was spent on a task nobody meant; `chode side --help` did the same with one
+  runner. Found the day 2.0.1 went out, by running it. `--help` and `-h` now print the options for `race`,
+  `side` and `runs` and start nothing. A mistyped option (`--chekc "pytest -q"`) or one missing its value
+  (`-n`) is refused with the list of options, where it used to become the first word of the task. The same
+  holds for `/race` and `/side` in a session and for the Deck's box. A quoted task that opens with a dash
+  (`chode race "--help flag is broken, fix it"`) is still a task.
+- Verified here: 244 tests.
+
 ## [2.0.1] - 2026-12-13
 
 **Race.** Written after taking Orca (the desktop "agent IDE") apart: its docs and source as they stood on 12 December

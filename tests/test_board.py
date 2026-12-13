@@ -332,3 +332,40 @@ def test_the_removal_command_matches_how_chode_was_installed(monkeypatch, tmp_pa
     # 4. not a package at all
     monkeypatch.setattr(metadata, "distribution", lambda name: (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
     assert privacy.how_installed()[0] == "checkout"
+
+
+def test_help_or_a_mistyped_option_never_starts_runners(project, monkeypatch, capsys):
+    """`chode race --help` used to start a race whose task was "--help": the project went to a model and the
+    quota was spent on a task nobody meant."""
+    from chode import cli
+    from chode.config import load_config
+    started = []
+    monkeypatch.setattr(board, "start", lambda cfg, task, **kw: started.append(task) or (_ for _ in ()).throw(board.FleetError("stop here")))
+    cfg = load_config()
+    for kind in ("race", "side"):
+        for flag in ("--help", "-h"):
+            cli.main([kind, flag])
+            assert f"chode {kind}" in capsys.readouterr().out
+        for argv in (["--chekc", "pytest -q", "fix it"], ["--with"], ["-n"], ["--json=1", "fix"]):
+            assert board.cmd_race(cfg, argv, kind=kind) is None
+            out = capsys.readouterr().out
+            assert "is not an option" in out and "Nothing was started" in out
+    cli.main(["runs", "--help"])
+    assert "chode runs keep <n>" in capsys.readouterr().out
+    assert started == []
+    # typed in a session
+    from chode.commands import handle_slash
+    from chode.repl import Repl
+    repl = Repl(cfg, None)
+    handle_slash("/race --help", repl)
+    assert "/race [-n N]" in capsys.readouterr().out
+    handle_slash("/side -n 2 --bogus fix it", repl)
+    assert "--bogus is not an option of side" in capsys.readouterr().out
+    assert started == []
+    assert board.not_a_task("--help", "race")[0] is True
+    assert board.not_a_task("--verbose", "race")[0] is False
+    # what is a task stays a task: a quoted task that opens with a dash, a number, plain words
+    for first in ("--help flag is broken, fix it", "-1 should not crash the parser", "fix", "don't", ""):
+        assert board.not_a_task(first, "race") is None
+    assert board.cmd_race(cfg, ["--help flag is broken, fix it"]) is None      # reached start(), which this test stops
+    assert started == ["--help flag is broken, fix it"]

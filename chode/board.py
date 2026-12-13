@@ -669,6 +669,44 @@ def split_task(text):
     return text.strip(), opt
 
 
+def usage(kind):
+    """What `chode race --help` / `chode side --help` print."""
+    if kind == "side":
+        return ('  chode side [--with a] [--mode M] "<task>"\n'
+                "  One runner does the task in the background, in its own private copy, while you keep working.\n"
+                "    --with a      which brain (claude, codex, a provider name, provider:model)\n"
+                "    --mode M      permission mode for the runner\n"
+                "  Look any time with: chode runs")
+    return ('  chode race [-n N] [--with a,b] [--check "cmd"] [--mode M] [--json] [--no-wait] "<task>"\n'
+            "  Several brains try the same task at once, each in its own private copy. You keep the best.\n"
+            "    -n N          how many runners\n"
+            "    --with a,b    which brains (claude, codex, a provider name, provider:model)\n"
+            '    --check "cmd" a command run in every runner\'s copy, e.g. "pytest -q"\n'
+            "    --mode M      permission mode for the runners\n"
+            "    --json        print the result for scripts; answers no to every request\n"
+            "    --no-wait     start them and come back\n"
+            "  Then: chode runs · chode runs diff <n> · chode runs keep <n> · chode runs undo")
+
+
+_OPTION_WORD = None
+
+
+def not_a_task(first, kind):
+    """`first` is the first word of what was typed as the task. Returns None when it can start a task, else
+    (is_help, text to show). `--help`, or a mistyped option such as `--chekc`, must never start runners: that
+    would send the project to a model and spend the user's quota on a task nobody meant."""
+    import re
+    global _OPTION_WORD
+    if _OPTION_WORD is None:
+        _OPTION_WORD = re.compile(r"-{1,2}[A-Za-z?][\w-]*(=\S*)?$")
+    if first in ("-h", "--help", "-?"):
+        return True, usage(kind)
+    if _OPTION_WORD.match(first or ""):
+        return False, (f"{first.split('=')[0]} is not an option of {kind}, or it is missing its value. Nothing was started.\n"
+                       f"{usage(kind)}\n  If the task itself starts with {first.split('=')[0]}, put a word in front of it.")
+    return None
+
+
 def start_notes(run, rows):
     """Things worth knowing before the runners get going (also shown by the Deck)."""
     out = []
@@ -688,6 +726,10 @@ def start_notes(run, rows):
 def cmd_race(cfg, argv, kind="race", overrides=None, interactive=None):
     """`chode race …` / `chode side …`. Returns the Run, or None when it could not start."""
     words, opt = _flags(argv)
+    no = not_a_task(words[0], kind) if words else None      # a quoted task is one word with spaces: never matched
+    if no:
+        print(no[1] if no[0] else red("  ✗ " + no[1]))
+        return None
     interactive = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive
     try:
         n = int(opt["n"]) if opt.get("n") else None
@@ -722,6 +764,19 @@ def cmd_race(cfg, argv, kind="race", overrides=None, interactive=None):
 def cmd_runs(cfg, argv, cwd=None):
     """`chode runs [board|diff n|keep n|drop n|all|tell n msg|stop [n]|undo|clean|trash] [--run ID] [--json]`"""
     words, opt = _flags(argv)
+    if words and words[0] in ("-h", "--help", "-?", "help"):
+        print("  chode runs                 what is running, what is waiting for you, what each changed\n"
+              "  chode runs board           the live board\n"
+              "  chode runs diff <n>        what runner n changed\n"
+              "  chode runs keep <n>        bring runner n's work into your project\n"
+              "  chode runs undo            take the last keep back out\n"
+              '  chode runs tell <n> "msg"  send runner n on with more instructions\n'
+              "  chode runs stop [n]        stop one runner, or all of them\n"
+              "  chode runs drop <n>|all    remove a runner's copy (its work is parked for 14 days first)\n"
+              "  chode runs clean           clear away finished runs\n"
+              "  chode runs trash           list parked work\n"
+              "  options: --run ID · --json · --yes")
+        return
     sub = words[0].lower() if words else "list"
     if sub in ("list", "ls") or (not words):
         if opt.get("json"):

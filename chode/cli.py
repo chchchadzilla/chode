@@ -214,6 +214,9 @@ def main(argv=None):
         if cmd == "runs":
             board.cmd_runs(cfg, rest)
             return
+        if rest and rest[0] in ("-h", "--help", "-?"):       # before anything looks for a brain
+            print(board.usage(cmd))
+            return
         if "--mode" not in rest and (args.mode or args.yolo):
             rest += ["--mode", cfg["mode"]]
         from . import lifeline

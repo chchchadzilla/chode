@@ -45,4 +45,4 @@ Reviewers were set on this version with one job: break it. The first round found
 - Races were run for real on a Claude subscription only, not yet on Codex or Gemini.
 - Still Orca's and not CHODE's: a phone app, bots that react to Slack, GitHub and Linear, a built-in browser, operating other apps.
 
-243 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+244 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
