@@ -5,7 +5,9 @@ Run standalone:   python tests/mock_server.py [port]      (default 8080)
 Use in tests:     with MockLLM(script) as m: ...  → m.url  (see test_agent.py / test_lifeline.py)
 
 A "script" is a list of turns; each turn is either a string (plain assistant text) or a dict
-{"content": str, "tool_calls": [{"name":..., "arguments": {...}}]}.
+{"content": str, "tool_calls": [{"name":..., "arguments": {...}}]}. It can also be a function
+(request body) -> turn, for several clients at once: `per_conversation([...])` walks a list separately
+for each conversation.
 
 Knobs:
   stream_ok=False       answer stream requests with plain JSON (servers that ignore `stream`)
@@ -27,10 +29,21 @@ DEFAULT_SCRIPT = [
 ]
 
 
+def per_conversation(steps):
+    """Every conversation walks `steps` on its own: the step is the number of assistant turns since its last
+    user message (so parallel runners don't steal each other's scripted turns)."""
+    def reply(body):
+        msgs = body.get("messages") or []
+        last_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=-1)
+        n = sum(1 for m in msgs[last_user + 1:] if m.get("role") == "assistant")
+        return steps[n] if n < len(steps) else "Nothing more to do."
+    return reply
+
+
 class MockLLM:
     def __init__(self, script=None, port=0, stream_ok=True, fail_with=None, valid_models=None, models=None,
                  retry_after=None, reject_params=None):
-        self.script = list(script or DEFAULT_SCRIPT)
+        self.script = script if callable(script) else list(script or DEFAULT_SCRIPT)
         self.requests = []
         self.turn = 0
         self.stream_ok = stream_ok
@@ -54,9 +67,12 @@ class MockLLM:
         self.httpd.shutdown()
         self.httpd.server_close()
 
-    def _next(self):
+    def _next(self, body=None):
         with self.lock:
-            t = self.script[self.turn] if self.turn < len(self.script) else "Nothing more to do."
+            if callable(self.script):
+                t = self.script(body or {})
+            else:
+                t = self.script[self.turn] if self.turn < len(self.script) else "Nothing more to do."
             self.turn += 1
         if isinstance(t, str):
             t = {"content": t, "tool_calls": []}
@@ -105,7 +121,7 @@ class MockLLM:
                 if mock.valid_models is not None and body.get("model") not in mock.valid_models:
                     return self._json(404, {"error": {"message": f"The model `{body.get('model')}` does not exist or you do not have access to it.",
                                                       "type": "invalid_request_error", "code": "model_not_found"}})
-                turn = mock._next()
+                turn = mock._next(body)
                 tcs = [{"id": f"call_{i}", "type": "function",
                         "function": {"name": tc["name"], "arguments": json.dumps(tc["arguments"])}}
                        for i, tc in enumerate(turn.get("tool_calls") or [])]

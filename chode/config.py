@@ -165,6 +165,9 @@ DEFAULT_CONFIG = {
     "agents": {"subagent_model": "", "max_depth": 2},
     # ---- lifeline: never die on a connection error ----
     "plan_fallback": True,          # the auto ladder may use a subscription CLI that is installed and signed in
+    # the fleet: `chode race` / `chode side` (several runners at once, each in its own private copy of the project)
+    "fleet": {"runners": 3, "max_runners": 6, "check": "", "setup": "", "copy": [".env", ".env.local", ".chode"],
+              "notify": True},
     "fallbacks": "auto",            # "auto" = any provider with a key → local servers → keyless free; a list of
                                     # "provider" or "provider:model" strings to control the order; false = off
     "retries": 3,                   # network / 429 / 5xx retries per request (exponential backoff)
@@ -173,7 +176,7 @@ DEFAULT_CONFIG = {
 }
 
 _NESTED = ("memory", "conscience", "order", "rag", "publish", "plans", "gui", "banner", "agents", "last_known_good",
-           "param_quirks", "sampling")
+           "param_quirks", "sampling", "fleet")
 
 
 # Plan command templates shipped as defaults by 1.0.x (whitespace-normalized).

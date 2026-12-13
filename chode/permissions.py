@@ -34,21 +34,27 @@ def render_diff(name, args, max_lines=80):
                                          fromfile=str(p), tofile=str(p), lineterm="", n=3))
         if not diff:
             return dim("  (no changes)")
-        out = []
-        for line in diff[:max_lines]:
-            if line.startswith("+") and not line.startswith("+++"):
-                out.append("  " + green(line))
-            elif line.startswith("-") and not line.startswith("---"):
-                out.append("  " + red(line))
-            elif line.startswith("@@"):
-                out.append("  " + cyan(line))
-            else:
-                out.append("  " + dim(line))
+        out = colorize_diff("\n".join(diff[:max_lines]))
         if len(diff) > max_lines:
-            out.append(dim(f"  … {len(diff)-max_lines} more diff lines"))
-        return "\n".join(out)
+            out += "\n" + dim(f"  … {len(diff)-max_lines} more diff lines")
+        return out
     except Exception:
         return ""
+
+
+def colorize_diff(text):
+    """A plain unified diff, painted for the terminal (added green, removed red, hunk headers cyan)."""
+    out = []
+    for line in text.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            out.append("  " + green(line))
+        elif line.startswith("-") and not line.startswith("---"):
+            out.append("  " + red(line))
+        elif line.startswith("@@"):
+            out.append("  " + cyan(line))
+        else:
+            out.append("  " + dim(line))
+    return "\n".join(out)
 
 
 def plain_diff(name, args, max_lines=400):

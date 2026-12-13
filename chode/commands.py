@@ -39,6 +39,8 @@ HELP = """
   {h}Session{r}     /undo   /resume   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
   {h}Apps{r}        /gui   /ride claude|codex|gemini   /import [path…] [--drives]   /doctor   /theme [color]   /intro   /help   /exit
   {h}Lifeline{r}    /fix (repair the model connection)   /why (what went wrong, in full)   /login [claude|codex|gemini]   /lifeline   /provider keep
+  {h}Fleet{r}       /race <task> (several brains, each in a private copy; keep the best)   /side <task> (one, in the background)
+              /runs · /runs board · /runs diff 2 · /runs keep 2 · /runs drop all · /runs tell 2 <more> · /runs stop · /runs undo
   {h}Cans{r}        /cans (your stack: /ship = 1 can, /release = a six-pack)
 """
 
@@ -534,6 +536,26 @@ def handle_slash(cmd, ctx):
         if not ctx.custom_cmds:
             print(dim("  no custom commands. Drop markdown files in ~/.chode/commands/<name>.md ($ARGUMENTS is replaced)."))
 
+    elif name in ("race", "side"):
+        from . import board
+        if not rest_raw.strip():
+            print(dim(f"  /{name} <task>   " + ("several brains try the same task at once, each in its own private copy; you keep the best"
+                                                 if name == "race" else "one runner does it in the background while you keep working") +
+                      f"\n  options go first: /{name} -n 3 --with claude,codex,pollinations --check \"pytest -q\" <task>"))
+            return True, None
+        task, opt = board.split_task(rest_raw)
+        live = dict(cfg, provider=client.provider, model=client.model)       # what this session is using right now
+        argv = [task] + [x for k, v in opt.items() for x in ([f"--{k.replace('_', '-')}"] if v is True else [("-n" if k == "n" else f"--{k}"), str(v)])]
+        run = board.cmd_race(live, argv, kind=name, interactive=getattr(ui, "name", "") != "web")
+        if run is not None:
+            ctx.fleet_runs = getattr(ctx, "fleet_runs", []) + [run.id]
+            if name == "race" and not run.active() and hasattr(ctx, "_fleet_seen"):
+                ctx._fleet_seen.add((run.id, "end"))      # they just watched it finish: no second announcement
+
+    elif name in ("runs", "board"):
+        from . import board
+        board.cmd_runs(cfg, (["board"] if name == "board" else []) + rest)
+
     elif name in ctx.custom_cmds:
         return True, ctx.custom_cmds[name]["template"].replace("$ARGUMENTS", rest_raw)
 
@@ -560,4 +582,5 @@ SLASH_NAMES = ["/help", "/mode", "/model", "/models", "/provider", "/skills", "/
                "/config", "/permissions", "/cost", "/clear", "/compact", "/init", "/memory", "/remember", "/memories",
                "/forget", "/conscience", "/ledger", "/status", "/order", "/about", "/tidy", "/backup", "/ship", "/release",
                "/banner", "/index", "/search", "/import", "/plans", "/ride", "/gui", "/doctor", "/diff", "/git", "/theme",
-               "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/exit"]
+               "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/race", "/side",
+               "/runs", "/board", "/exit"]
