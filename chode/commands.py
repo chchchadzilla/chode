@@ -36,7 +36,7 @@ HELP = """
   {h}ORDER{r}       /order   /about   /tidy   /backup [list|restore N]   /status   /diff   /git
   {h}Ship{r}        /ship [message] [--no-push]   /release vX.Y.Z   /banner [name]
   {h}Brain{r}       /index   /search <query>   /skills [add <dir|url>]   /agents   /mcp [reload]   /hooks   /plans
-  {h}Session{r}     /undo   /resume   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
+  {h}Session{r}     /undo   /resume [words to find]   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
   {h}Apps{r}        /gui   /ride claude|codex|gemini   /import [path…] [--drives]   /doctor   /theme [color]   /intro   /help   /exit
   {h}Lifeline{r}    /fix (repair the model connection)   /why (what went wrong, in full)   /login [claude|codex|gemini]   /lifeline   /provider keep
   {h}Fleet{r}       /race <task> (several brains, each in a private copy; keep the best)   /side <task> (one, in the background)
@@ -246,18 +246,22 @@ def handle_slash(cmd, ctx):
             conscience.log("undo", detail=msg[:200])
         print(dim(msg) if msg else dim("nothing to undo"))
 
-    elif name == "resume":
-        sessions = SessionStore.list_sessions()
-        if not sessions:
-            print(dim("no saved sessions for this directory"))
+    elif name in ("resume", "sessions"):
+        # `/resume` lists the newest; `/resume login test` (or /sessions …) finds the one that mentions those words,
+        # in what was said or in what the tools did
+        from .session import search_sessions
+        found = search_sessions(rest_raw, limit=10)
+        if not found:
+            print(dim(f"no saved session here mentions \"{rest_raw.strip()}\"" if rest_raw.strip() else "no saved sessions for this directory"))
         else:
-            for i, s in enumerate(sessions[:10], 1):
-                print(f"  {i}. {session_summary(s)}")
+            for i, s in enumerate(found, 1):
+                when = time.strftime("%Y-%m-%d %H:%M", time.localtime(s["ts"]))
+                print(f"  {i}. {when}  ({s['messages']} msgs)  {s['title'][:70]}" + (dim(f"\n       …{s['snippet']}…") if s["snippet"] else ""))
             try:
                 choice = input(dim("  resume which? (number, empty to cancel) › ")).strip()
-                if choice.isdigit() and 1 <= int(choice) <= len(sessions[:10]):
+                if choice.isdigit() and 1 <= int(choice) <= len(found):
                     history.clear()
-                    history.extend(SessionStore.load(sessions[int(choice) - 1]))
+                    history.extend(SessionStore.load(found[int(choice) - 1]["path"]))
                     client.reset_conversation()
                     print(green(f"resumed session with {len(history)} messages"))
             except (EOFError, KeyboardInterrupt):
@@ -583,4 +587,4 @@ SLASH_NAMES = ["/help", "/mode", "/model", "/models", "/provider", "/skills", "/
                "/forget", "/conscience", "/ledger", "/status", "/order", "/about", "/tidy", "/backup", "/ship", "/release",
                "/banner", "/index", "/search", "/import", "/plans", "/ride", "/gui", "/doctor", "/diff", "/git", "/theme",
                "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/race", "/side",
-               "/runs", "/board", "/exit"]
+               "/runs", "/board", "/sessions", "/exit"]

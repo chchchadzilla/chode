@@ -116,7 +116,7 @@ def pick_entries(cfg, task, n=None, with_=None, mode=None):
     return entries
 
 
-def start(cfg, task, kind="race", n=None, with_=None, mode=None, cwd=None, overrides=None):
+def start(cfg, task, kind="race", n=None, with_=None, mode=None, cwd=None, overrides=None, check=None):
     """Snapshot the project, make the copies, start the runners. Returns the Run."""
     task = (task or "").strip()
     if not task:
@@ -129,6 +129,9 @@ def start(cfg, task, kind="race", n=None, with_=None, mode=None, cwd=None, overr
     fcfg = cfg.get("fleet") or {}
     run = fleet.new_run(entries, kind=kind, cwd=cwd, label=task.splitlines()[0][:120],
                         setup=fcfg.get("setup") or "", copy=tuple(fcfg.get("copy") or fleet.COPY_IGNORED))
+    if check:
+        run.meta["check"] = check       # stored with the run, so any window that watches it runs the same check
+        fleet._write_json(run.dir / "run.json", run.meta)
     run.start_all()
     return run
 
@@ -298,6 +301,7 @@ def watch(run, cfg=None, interactive=True, check=None, out=None):
     """Follow a run until every runner has finished (or the user leaves). Returns 'finished' | 'left' | 'stopped'."""
     screen = _Screen(out)
     answered = set()
+    check = check or run.meta.get("check") or None
     bell = bool((cfg or {}).get("fleet", {}).get("notify", True)) and screen.tty
     while True:
         try:
@@ -611,7 +615,8 @@ def cmd_race(cfg, argv, kind="race", overrides=None, interactive=None):
     interactive = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive
     try:
         n = int(opt["n"]) if opt.get("n") else None
-        run = start(cfg, " ".join(words), kind=kind, n=n, with_=opt.get("with"), mode=opt.get("mode"), overrides=overrides)
+        check = (opt.get("check") or (cfg.get("fleet") or {}).get("check") or None) if kind == "race" else None
+        run = start(cfg, " ".join(words), kind=kind, n=n, with_=opt.get("with"), mode=opt.get("mode"), overrides=overrides, check=check)
     except (FleetError, ValueError) as e:
         print(red(f"  ✗ {e}"))
         return None
@@ -622,7 +627,6 @@ def cmd_race(cfg, argv, kind="race", overrides=None, interactive=None):
         print(f"  🥫 {'side task' if kind == 'side' else 'race'} {bold(run.id)}: {len(rows)} runner{'' if len(rows) == 1 else 's'} ({who}), each in its own copy of {run.base.root.name}")
         if len(paid) > 1:
             print(dim(f"     {len(paid)} of them use a paid API key, so this costs about {len(paid)}× one run"))
-    check = opt.get("check") or (cfg.get("fleet") or {}).get("check") or None
     if kind == "side" or opt.get("no_wait"):
         if not opt.get("json"):
             print(dim("     it works in the background. Look any time: /runs   (or `chode runs`)"))

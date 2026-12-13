@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import requests
@@ -380,10 +381,17 @@ def run_shell(command, timeout):
     kw = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if IS_WIN else {"start_new_session": True}
     proc = subprocess.Popen(argv, shell=via_shell, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", cwd=os.getcwd(), **kw)
+    from .state import check_cancel
+    deadline = time.time() + timeout
     try:
-        out, err = proc.communicate(timeout=timeout)
-        return ShellResult(out, err, proc.returncode)
-    except subprocess.TimeoutExpired:
+        while True:
+            try:                                # short slices, so a stop request is noticed while it runs
+                out, err = proc.communicate(timeout=max(0.05, min(0.5, deadline - time.time())))
+                return ShellResult(out, err, proc.returncode)
+            except subprocess.TimeoutExpired:
+                if time.time() >= deadline:
+                    break
+                check_cancel()
         _kill_tree(proc)
         try:
             out, err = proc.communicate(timeout=5)

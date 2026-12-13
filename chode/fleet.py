@@ -714,7 +714,8 @@ def _event_ui_class():
         def _wait(self, kind, payload, summary):
             rid = secrets.token_hex(6)
             self.emit(kind, id=rid, **payload)
-            self.set(status="waiting", waiting={"id": rid, "kind": kind, "summary": summary[:200]})
+            self.set(status="waiting", waiting={"id": rid, "kind": kind, "summary": " ".join(summary.split())[:200],
+                                                "danger": bool(payload.get("danger"))})
             f, ans, deadline = self.rdir / "answers" / rid, None, time.time() + WAIT_MAX
             while time.time() < deadline:
                 if f.exists():
@@ -1126,9 +1127,9 @@ def new_run(entries, kind="race", cwd=None, label="", setup="", copy=COPY_IGNORE
     return Run(rdir)
 
 
-def list_runs(cwd=None):
-    """This project's runs, newest first."""
-    home = runs_home(cwd)
+def list_runs(cwd=None, home=None):
+    """This project's runs, newest first. (`home` skips working out where the project's runs live.)"""
+    home = home or runs_home(cwd)
     if not home.is_dir():
         return []
     out = [Run(d) for d in home.iterdir() if d.is_dir() and (d / "run.json").exists()]

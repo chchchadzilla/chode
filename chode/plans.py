@@ -32,7 +32,7 @@ import time
 from pathlib import Path, PureWindowsPath
 
 from .config import PROVIDERS
-from . import conscience
+from . import conscience, state
 
 PLAN_CLIS = {
     "claude-plan": ("claude", "Claude Code — Claude Pro/Max", "npm i -g @anthropic-ai/claude-code  → then: claude login"),
@@ -549,6 +549,7 @@ def _run_cli(argv, stdin_text, env, link, name, timeout=3600):
                 t.join(0.2)
             if time.time() > deadline:
                 raise subprocess.TimeoutExpired(argv, timeout)
+            state.check_cancel()
     except subprocess.TimeoutExpired:
         _stop(proc)
         t.join(10)

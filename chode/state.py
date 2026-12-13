@@ -1,5 +1,6 @@
 """Shared runtime state (one App per process) so tool executors, the agent loop,
 the REPL and the GUI all see the same checkpoints, skills, todos, MCP and UI."""
+import threading
 
 
 class App:
@@ -25,6 +26,7 @@ class App:
         self.index = None             # rag.Index (lazy)
         self.hooks = None             # hooks.HookRunner
         self.agent_depth = 0          # spawn_agent nesting
+        self.cancel = threading.Event()   # the Deck's stop button: the running turn unwinds like a Ctrl-C
         self.session_id = self.checkpoints.session_id
 
     def memory_store(self):
@@ -57,3 +59,11 @@ def set_app(a):
     global APP
     APP = a
     return a
+
+
+def check_cancel():
+    """Called wherever a turn waits (the model's stream, a shell command, a vendor CLI): if someone pressed
+    stop, leave the same way a Ctrl-C would."""
+    a = APP
+    if a is not None and a.cancel.is_set():
+        raise KeyboardInterrupt

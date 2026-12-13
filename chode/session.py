@@ -116,6 +116,42 @@ def session_summary(path):
     return f"{ts}  ({len(hist)} msgs)  {first[:70]}"
 
 
+def search_sessions(query="", cwd=None, limit=30):
+    """This project's saved sessions, newest first. With a query: only those whose text holds every word —
+    what was said AND what the tools did (commands run, files touched), so "the one where we fixed the login
+    test" is findable by a file name. Returns [{file, path, ts, messages, title, snippet, model}]."""
+    words = [w for w in (query or "").lower().split() if w]
+    out = []
+    for f in SessionStore.list_sessions(cwd):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        hist = data.get("history") or []
+        texts = [m.get("content") for m in hist if isinstance(m.get("content"), str) and m.get("content")]
+        for m in hist:
+            for tc in m.get("tool_calls") or []:
+                try:
+                    texts.append(json.dumps(tc.get("arguments"), ensure_ascii=False))
+                except Exception:
+                    pass
+        first = next((m["content"] for m in hist if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+        title = first.strip().splitlines()[0] if first.strip() else "(empty)"
+        snippet = ""
+        if words:
+            raw = "\n".join(texts)
+            low = raw.lower()
+            if not all(w in low for w in words):
+                continue
+            i = low.find(words[0])
+            snippet = " ".join(raw[max(0, i - 60):i + 110].split())
+        out.append({"file": f.name, "path": str(f), "ts": f.stat().st_mtime, "messages": len(hist), "title": title[:100],
+                    "snippet": snippet, "model": (data.get("meta") or {}).get("model", "")})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def prune_sessions(keep=200):
     """Keep the newest N session files per project; delete the rest."""
     removed = 0
