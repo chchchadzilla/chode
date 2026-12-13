@@ -25,6 +25,8 @@ case "$*" in
   *"-m pip install"*)
     case "${FAKE_PIP:-ok}" in
       pep668) echo "error: externally-managed-environment" >&2; exit 1 ;;
+      nopip) echo "/usr/bin/python3: No module named pip" >&2; exit 1 ;;
+      invenv) echo "ERROR: Can not perform a '--user' install. User site-packages are not visible in this virtualenv." >&2; exit 1 ;;
       fail) echo "ERROR: pip exploded" >&2; exit 1 ;;
     esac
     echo "Successfully installed chode"; exit 0 ;;
@@ -36,7 +38,8 @@ case "$*" in
     printf '#!/bin/sh\necho "CHODE 2.0.1 - code thicc like a tuna can"\n' > "$d/bin/chode"
     chmod +x "$d/bin/python" "$d/bin/chode"; exit 0 ;;
   *"-m chode version"*) echo "CHODE 2.0.1 - code thicc like a tuna can"; exit 0 ;;
-  *"print(sys.executable)"*) echo "/fake/Python313/python.exe"; exit 0 ;;
+  *"write(sys.executable)"*) for d; do :; done; printf '%s' "${FAKE_PY_PATH:-/fake/Python313/python.exe}" > "$d"; exit 0 ;;
+  *"print(sys.executable)"*) echo "GARBLED-BY-THE-CONSOLE"; exit 0 ;;
 esac
 exit 0
 '''
@@ -103,6 +106,27 @@ def test_sh_on_a_locked_system_python_makes_a_private_environment(tmp_path):
 
 
 @posix
+def test_sh_without_pip_or_inside_a_virtual_environment_also_gets_its_own_environment(tmp_path):
+    """Both used to end in pip's wall of text and "CHODE was NOT installed"."""
+    link = tmp_path / "home" / ".local" / "bin" / "chode"
+    for how, why in (("nopip", "came without pip"), ("invenv", "is a virtual environment")):
+        shutil.rmtree(tmp_path / "home", ignore_errors=True)
+        code, out, log = sh(tmp_path, "python3", FAKE_PIP=how)
+        assert code == 0 and why in out and "installed (with its own environment)" in out and link.is_symlink(), out
+        assert "No module named" not in out and "Can not perform" not in out
+        # the hint names something that works: `python3 -m chode` would not, the package is not in that Python
+        assert "python3 -m chode" not in out and f"use its full name:  {link}" in out
+    shutil.rmtree(tmp_path / "home", ignore_errors=True)
+    code, out, log = sh(tmp_path, "python3", VIRTUAL_ENV="/home/me/proj/.venv")
+    assert code == 0 and "inside a virtual environment (/home/me/proj/.venv)" in out and link.is_symlink()
+    assert "pip install --user" not in log                            # not even tried: it cannot work there
+    code, out, log = sh(tmp_path, "pipx", "python3")
+    assert code == 0 and "pipx ensurepath" in out and "python3 -m chode" not in out
+    code, out, log = sh(tmp_path, "python3")
+    assert code == 0 and "or run:  python3 -m chode" in out          # a plain pip install: that one is right
+
+
+@posix
 def test_sh_never_claims_success_when_it_failed(tmp_path):
     code, out, log = sh(tmp_path, "python3", FAKE_PIP="fail")
     assert code == 1 and "pip exploded" in out and "CHODE was NOT installed" in out and "is installed" not in out
@@ -125,6 +149,8 @@ def test_ps1_is_plain_ascii_and_touches_neither_registry_nor_path():
     for forbidden in ("hkcu:", "hklm:", "set-itemproperty", "new-itemproperty", "setenvironmentvariable", "reg add", "-executionpolicy"):
         assert forbidden not in low
     assert "Python Software Foundation" in text and "/quiet" in text and "InstallAllUsers=0" in text
+    # Python's own docs: InstallLauncherAllUsers defaults to 1, and the launcher for all users needs an administrator
+    assert "InstallLauncherAllUsers=0" in text and "print(sys.executable)" not in text
     assert "https://www.python.org/ftp/python/$PyVersion/python-$PyVersion-$suffix.exe" in text and '$PyVersion = "3.13.17"' in text
     assert "Python.Python.3.13" in text and "&&" not in text and " ?? " not in text and "?." not in text
 
@@ -178,14 +204,16 @@ def test_ps1_branches(tmp_path):
 
 @needs_pwsh
 def test_ps1_gets_python_when_there_is_none(tmp_path):
-    winget = "would run: winget install -e --id Python.Python.3.13 --scope user --silent --accept-package-agreements --accept-source-agreements"
+    switches = "/quiet InstallAllUsers=0 InstallLauncherAllUsers=0 PrependPath=1 Include_launcher=1 Include_test=0"
+    winget = ("would run: winget install -e --id Python.Python.3.13 --scope user --accept-package-agreements "
+              "--accept-source-agreements --override " + switches)
     code, out, log = ps(tmp_path, "winget", CHODE_INSTALL_DRYRUN="1")               # no python at all, winget present
     assert "this computer has none" in out and winget in out and "is installed" not in out and "pip" not in log and "winget" not in log
     code, out, log = ps(tmp_path, "python", "winget", FAKE_PY_OLD="1", CHODE_INSTALL_DRYRUN="1")   # a Python that is too old counts as none
     assert winget in out and "pip install" not in log
     code, out, log = ps(tmp_path, "python", FAKE_PY_OLD="1", CHODE_INSTALL_DRYRUN="1")       # no winget → python.org
     assert "would download: https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe" in out
-    assert "would run: python-3.13.17-amd64.exe /quiet InstallAllUsers=0 PrependPath=1 Include_launcher=1 Include_test=0" in out
+    assert "would run: python-3.13.17-amd64.exe " + switches in out             # the same switches either way: no admin prompt
     code, out, log = ps(tmp_path, "python", FAKE_PY_OLD="1", CHODE_INSTALL_DRYRUN="1", PROCESSOR_ARCHITECTURE="ARM64")
     assert "python-3.13.17-arm64.exe" in out
     code, out, log = ps(tmp_path, "python", FAKE_PY_OLD="1", CHODE_INSTALL_DRYRUN="1", PROCESSOR_ARCHITECTURE="x86")
@@ -203,5 +231,11 @@ def test_ps1_shortcuts_are_exact_optional_and_recorded_nowhere_in_dry_run(tmp_pa
     assert "double-click CHODE on your Desktop" in out and not (tmp_path / "home" / ".chode" / "installed.json").exists()
     code, out, log = ps(tmp_path, "python", CHODE_INSTALL_DRYRUN="1", CHODE_NO_SHORTCUTS="1")
     assert "would make the shortcut" not in out and "is installed" in out and "double-click" not in out
+    # a profile folder with an accent in its name reaches the shortcut exactly (it is read from a UTF-8 file,
+    # never off the console, where Windows PowerShell 5.1 garbles it)
+    accented = "C:/Users/Zo\u00eb Mu\u00f1oz/AppData/Local/Programs/Python/Python313/python.exe"
+    code, out, log = ps(tmp_path, "python", CHODE_INSTALL_DRYRUN="1", FAKE_PY_PATH=accented)
+    line = next(ln for ln in out.splitlines() if "would make the shortcut" in ln)
+    assert f'cmd.exe /k ""{accented}" -m chode"' in line and "GARBLED" not in out, line
     code, out, log = ps(tmp_path, "python")                                         # off Windows there is nothing to click
     assert "would make" not in out and "double-click" not in out and "type  python -m chode  in any folder" in out

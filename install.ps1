@@ -64,8 +64,13 @@
       Say "  then run this again."
       return $false
     }
+    # What the Python installer is told, however it is started. Everything is for this user only, so Windows never
+    # asks for an administrator: InstallLauncherAllUsers defaults to 1 (the py launcher for ALL users, which
+    # needs one) and has to be switched off as well. PrependPath defaults to 0: without it `python` is not found.
+    $iargs = @("/quiet", "InstallAllUsers=0", "InstallLauncherAllUsers=0", "PrependPath=1", "Include_launcher=1", "Include_test=0")
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-      $wargs = @("install", "-e", "--id", $WingetId, "--scope", "user", "--silent", "--accept-package-agreements", "--accept-source-agreements")
+      $wargs = @("install", "-e", "--id", $WingetId, "--scope", "user", "--accept-package-agreements", "--accept-source-agreements",
+                 "--override", ($iargs -join " "))
       if ($Dry) { Say ("  would run: winget " + ($wargs -join " ")); return $false }
       Say "  getting Python with winget (this takes a minute)..."
       # | Out-Host everywhere a program runs inside a function: otherwise its text becomes the function's result
@@ -83,7 +88,6 @@
       return $false
     }
     $url = "https://www.python.org/ftp/python/$PyVersion/python-$PyVersion-$suffix.exe"
-    $iargs = @("/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1", "Include_test=0")
     if ($Dry) {
       Say "  would download: $url"
       Say ("  would run: python-$PyVersion-$suffix.exe " + ($iargs -join " "))
@@ -153,12 +157,33 @@
     return $null
   }
 
+  function Get-PythonPath($py) {
+    # Where this Python lives, for the shortcut. Not read off the console: Windows PowerShell 5.1 decodes a
+    # program's output with the console's old code page, so a profile folder with an accent in its name
+    # (C:\Users\Zoe with two dots on the e) arrives garbled and the shortcut points nowhere. Python writes the
+    # path to a UTF-8 file instead, and the file's name travels as an argument, which Windows passes intact.
+    $tmp = $null
+    try {
+      $tmp = [System.IO.Path]::GetTempFileName()
+      & $py.Exe @($py.Rest) -c "import sys; open(sys.argv[1], 'w', encoding='utf-8').write(sys.executable)" $tmp *> $null
+      if ($LASTEXITCODE -eq 0) {
+        $found = [System.IO.File]::ReadAllText($tmp, (New-Object System.Text.UTF8Encoding $false)).Trim()
+        if ($found) { return $found }
+      }
+    } catch { } finally {
+      if ($tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    }
+    $cmd = Get-Command $py.Exe -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) { return $cmd.Source }
+    return $py.Exe
+  }
+
   function Get-ChodeHome {
     if ($env:CHODE_HOME) { return $env:CHODE_HOME }
     return (Join-Path $HOME ".chode")
   }
 
-  function New-ChodeShortcuts([string]$launch, [string]$pyPath) {
+  function New-ChodeShortcuts([string]$launch, [string]$pyPath, [string]$how) {
     # $launch is what the shortcut runs, already quoted, for example: "C:\...\python.exe" -m chode
     # Each part is on its own: a shortcut that cannot be made never fails the install.
     $made = @()
@@ -199,7 +224,7 @@
     try {
       $homeDir = Get-ChodeHome
       if (-not (Test-Path $homeDir)) { New-Item -ItemType Directory -Path $homeDir -Force | Out-Null }
-      $rec = @{ shortcuts = @($made); projects_dir = $proj; python = $pyPath; installed_at = (Get-Date).ToUniversalTime().ToString("s") + "Z" }
+      $rec = @{ shortcuts = @($made); projects_dir = $proj; python = $pyPath; how = $how; installed_at = (Get-Date).ToUniversalTime().ToString("s") + "Z" }
       $json = $rec | ConvertTo-Json -Depth 4
       [System.IO.File]::WriteAllText((Join-Path $homeDir "installed.json"), $json, (New-Object System.Text.UTF8Encoding $false))
     } catch { Say "  (could not write down what was installed: $($_.Exception.Message))" }
@@ -245,8 +270,7 @@
       return
     }
     if ("$line" -match "(\d+\.\d+\.\d+)") { $version = $Matches[1] }
-    $pyPath = (& $py.Exe @($py.Rest) -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1)
-    if (-not $pyPath) { $pyPath = $py.Exe }
+    $pyPath = Get-PythonPath $py
     $launch = "`"$pyPath`" -m chode"
   } else {
     $cmd = Get-Command chode -ErrorAction SilentlyContinue
@@ -258,7 +282,7 @@
   }
 
   $made = @()
-  if ($env:CHODE_NO_SHORTCUTS -ne "1" -and $launch -and ($OnWindows -or $Dry)) { $made = @(New-ChodeShortcuts $launch $pyPath) }
+  if ($env:CHODE_NO_SHORTCUTS -ne "1" -and $launch -and ($OnWindows -or $Dry)) { $made = @(New-ChodeShortcuts $launch $pyPath $how) }
 
   Say ""
   $label = "CHODE"
