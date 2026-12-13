@@ -3,74 +3,239 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CHODE — code thicc like a tuna can</title>
-<meta name="description" content="CHODE is the coding harness that works with any AI, rides the subscription you already pay for, imports your setup from every other coding agent in one click, and keeps every repo in ORDER.">
-<meta property="og:title" content="CHODE — code thicc like a tuna can">
-<meta property="og:description" content="The coding harness that works with any AI, rides the plan you already pay for, imports your gear from every other agent, and keeps every repo in ORDER.">
-<meta property="og:image" content="https://raw.githubusercontent.com/chchchadzilla/chode/main/assets/social.png">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="https://raw.githubusercontent.com/chchchadzilla/chode/main/assets/icon.svg">
+<meta name="color-scheme" content="dark light">
+<title>CHODE: say what you want built</title>
+<meta name="description" content="CHODE is a free coding helper you talk to. Paste one line to install it, type chode, and say what you want built. It asks before it changes anything, and it can race several AI models on one task so you keep the best result.">
+<link rel="canonical" href="https://github.com/chchchadzilla/chode">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://github.com/chchchadzilla/chode">
+<meta property="og:title" content="CHODE: say what you want built">
+<meta property="og:description" content="A free coding helper you talk to. One line to install, no account, asks before it changes anything, and races several AI models on one task so you keep the best.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="CHODE: say what you want built">
+<meta name="twitter:description" content="A free coding helper you talk to. One line to install, no account, asks before it changes anything.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2313131a'/%3E%3Ctext x='16' y='23' font-family='sans-serif' font-weight='900' font-size='20' text-anchor='middle' fill='%23ff3fb3'%3EC%3C/text%3E%3C/svg%3E">
 <style>
-:root{--bg:#0b0b10;--panel:#121219;--line:#23232e;--text:#e8e8f0;--muted:#8d8da3;--m:#ff3fb3;--c:#2ee6ff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}
-a{color:var(--c);text-decoration:none}a:hover{text-decoration:underline}
-.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
-header{padding:28px 0 8px;display:flex;align-items:center;justify-content:space-between}
-.logo{font-weight:900;font-size:22px;letter-spacing:1px}.logo b{color:var(--m)}.logo i{color:var(--c);font-style:normal}
-nav a{color:var(--muted);margin-left:18px;font-size:14px}
-.hero img{width:100%;border-radius:18px;border:1px solid var(--line);display:block}
-.hero h1{font-size:clamp(28px,5vw,46px);margin:28px 0 8px;letter-spacing:-.5px}.hero p{font-size:18px;color:var(--muted);margin:0 0 22px;max-width:760px}
-.cta{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 8px}
-.btn{background:linear-gradient(90deg,var(--m),var(--c));color:#0b0b10;font-weight:800;padding:12px 18px;border-radius:12px}
-.btn.ghost{background:var(--panel);color:var(--text);border:1px solid var(--line);font-weight:600}
-pre{background:#0e0e14;border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow:auto;font-size:13.5px;line-height:1.6;margin:10px 0}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:34px 0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
-.card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14px}.card .e{font-size:22px;margin-bottom:6px}
-h2{font-size:22px;margin:40px 0 10px}
-.quote{border-left:3px solid var(--m);padding:6px 14px;color:var(--muted);font-style:italic;margin:24px 0}
-footer{color:var(--muted);font-size:13px;padding:40px 0 60px;border-top:1px solid var(--line);margin-top:50px}
+:root{--bg:#0c0c11;--panel:#13131a;--panel2:#1a1a23;--line:#2c2c3a;--text:#ececf3;--muted:#b4b4c6;--code:#0f0f15;
+--accent:#ff3fb3;--accent2:#2ee6ff;--on-accent:#000000;--need:#ffcc3f;--work:#2ee6ff;--done:#3ddc84;--fail:#ff6b6b}
+@media (prefers-color-scheme:light){:root{--bg:#f6f6f9;--panel:#ffffff;--panel2:#eeeef4;--line:#cfcfdb;--text:#16161d;--muted:#454556;--code:#f0f0f5;
+--accent:#a8126c;--accent2:#00525f;--on-accent:#ffffff;--need:#7a4f00;--work:#00525f;--done:#0f6332;--fail:#a1221b}}
+:root{--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Cascadia Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 var(--sans)}
+a{color:var(--accent2);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent2);outline-offset:3px;border-radius:4px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--panel);padding:10px 14px;border:1px solid var(--line);border-radius:8px}
+.skip:focus{left:8px;z-index:9}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header.top{display:flex;align-items:center;gap:14px;padding:14px 0}
+.brand{font-weight:900;letter-spacing:1px;font-size:22px}.brand b{color:var(--accent)}.brand i{color:var(--accent2);font-style:normal}
+.ver{color:var(--muted);font-size:14px}
+nav{margin-left:auto;display:flex;gap:4px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;color:var(--text);text-decoration:none;border-radius:8px}
+nav a:hover{background:var(--panel2)}
+h1{font-size:clamp(34px,5.4vw,54px);line-height:1.08;margin:6px 0 14px;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3.4vw,32px);line-height:1.2;margin:0 0 12px;letter-spacing:-.01em}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 14px}
+.kicker{color:var(--accent);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;margin:26px 0 0}
+.lede{font-size:clamp(18px,2.2vw,21px);color:var(--muted);max-width:40em}
+.hero{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:34px;align-items:start;padding:8px 0 44px}
+section{padding:44px 0;border-top:1px solid var(--line)}
+.muted{color:var(--muted)}
+.small{font-size:15px}
+code,.term{font-family:var(--mono)}
+code{background:var(--code);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:.88em;overflow-wrap:anywhere}
+.install{display:grid;gap:10px;margin:18px 0 10px}
+.cmd{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.cmd b{display:block;font-size:13px;color:var(--muted);font-weight:600;margin-bottom:4px}
+.cmd div{display:flex;gap:10px;align-items:center}
+.cmd code{flex:1;min-width:0;background:none;border:0;padding:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+button.copy{flex:none;min-width:76px;min-height:44px;background:var(--accent);color:var(--on-accent);border:0;border-radius:9px;font:inherit;font-weight:700;cursor:pointer}
+.term{background:var(--code);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.term .p{color:var(--accent2)}.term .ok{color:var(--done)}.term .dim{color:var(--muted)}
+figure{margin:0}figcaption{color:var(--muted);font-size:14px;margin-top:8px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;list-style:none;padding:0;margin:18px 0 0;counter-reset:s}
+.steps li{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;counter-increment:s}
+.steps li::before{content:counter(s);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:800;margin-bottom:8px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px;align-items:start}
+.wall{display:grid;gap:10px}
+.runner{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.runner.need{border-color:var(--need)}
+.runner .t{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.runner .m{color:var(--muted);font-size:14px}
+.pill{font-size:12.5px;border:1px solid currentColor;border-radius:999px;padding:1px 9px;font-weight:700;white-space:nowrap}
+.s-need{color:var(--need)}.s-work{color:var(--work)}.s-done{color:var(--done)}
+.fake{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:3px 10px;font-size:14px;margin:8px 6px 0 0}
+.fake.go{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card p{margin:0;color:var(--muted);font-size:16px}
+.scroll{overflow-x:auto;margin-top:16px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+caption{text-align:left;color:var(--muted);font-size:15px;padding-bottom:8px}
+th,td{text-align:left;vertical-align:top;padding:11px 12px;border-bottom:1px solid var(--line)}
+thead th{font-size:14px;color:var(--muted);font-weight:600}
+tbody th{font-weight:700;width:22%}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:700;padding:12px 0;min-height:44px}
+details p{color:var(--muted);max-width:46em}
+.can{width:96px;height:auto;flex:none}.hd{display:flex;align-items:center;justify-content:space-between;gap:16px}
+footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--muted);font-size:15px}
+footer a{display:inline-block;padding:6px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (max-width:820px){.hero,.two{grid-template-columns:minmax(0,1fr)}.hero{gap:18px;padding-bottom:26px}.steps,.cards{grid-template-columns:minmax(0,1fr);gap:8px}section{padding:26px 0}body{font-size:16px}.can,.pic{display:none}
+.steps li,.card{padding:11px 13px}.steps li::before{float:left;margin:0 10px 0 0;width:26px;height:26px}.term{font-size:11px;padding:10px 12px}h1{margin-top:2px}.kicker{margin-top:8px}p{margin-bottom:10px}
+tbody th{width:auto}table.stack,table.stack tbody,table.stack tr,table.stack th,table.stack td{display:block}table.stack caption{display:block}table.stack thead{position:absolute;left:-999px}table.stack tr{border-bottom:1px solid var(--line);padding:8px 0}table.stack th,table.stack td{border:0;padding:3px 0}
+table.stack td::before{content:attr(data-l) ": ";color:var(--muted);font-weight:600}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the content</a>
 <div class="wrap">
-  <header>
-    <div class="logo"><b>CH</b><i>ODE</i></div>
-    <nav><a href="https://github.com/chchchadzilla/chode">GitHub</a><a href="https://github.com/chchchadzilla/chode/releases/latest">Releases</a><a href="https://github.com/chchchadzilla/chode/tree/main/docs">Docs</a></nav>
-  </header>
+<header class="top">
+  <div class="brand" aria-label="CHODE"><b>CH</b><i>ODE</i></div><span class="ver">v2.0.1</span>
+  <nav aria-label="Site"><a href="https://github.com/chchchadzilla/chode/tree/main/docs">Docs</a><a href="https://github.com/chchchadzilla/chode">GitHub</a></nav>
+</header>
 
-  <section class="hero">
-    <img src="https://raw.githubusercontent.com/chchchadzilla/chode/main/assets/banner.png" alt="CHAD and CODE collide into a burst of dust and become CHODE">
-    <h1>Code thicc like a tuna can.</h1>
-    <p>The coding harness that works with <b>any</b> AI, rides the subscription you already pay for, imports your gear from every other coding agent in one click, remembers you between sessions, and keeps every repo in ORDER — without being asked.</p>
-    <div class="cta">
-      <a class="btn" href="https://github.com/chchchadzilla/chode#60-second-start-no-coding-required">60-second start</a>
-      <a class="btn ghost" href="https://github.com/chchchadzilla/chode">Read the README</a>
+<main id="main">
+<div class="hero">
+  <div>
+    <p class="kicker">Code thicc like a tuna can</p>
+    <h1>Say what you want built. CHODE builds it.</h1>
+    <p class="lede">CHODE is a free coding helper you talk to in plain words. It works for people who have never written code, and for people who write it all day.</p>
+    <div class="install" id="install">
+      <div class="cmd" data-os="win"><b>Windows (paste into PowerShell)</b><div><code id="c-win">irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex</code><button class="copy" data-copy="c-win">Copy</button></div></div>
+      <div class="cmd" data-os="nix"><b>macOS or Linux (paste into Terminal)</b><div><code id="c-nix">curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh</code><button class="copy" data-copy="c-nix">Copy</button></div></div>
     </div>
-<pre><code>curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh   # mac / linux
-irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex         # windows
-pipx install git+https://github.com/chchchadzilla/chode                                 # anywhere
-chode setup && chode import</code></pre>
-    <p class="quote">c'mon, don't be a chode. you can do this.</p>
-  </section>
-
-  <div class="grid">
-    <div class="card"><div class="e">💳</div><h3>Plan Bridge</h3><p>Use Claude Max, ChatGPT Pro or Gemini Ultra as the brain — no API key. CHODE drives the official CLI and mounts itself as an MCP server, so its tools, memory and safety rails stay in charge.</p></div>
-    <div class="card"><div class="e">🥤</div><h3>The Gulp</h3><p><code>chode import</code> pulls rules, skills, commands, agents, MCP servers, permissions and hooks from Claude Code, Codex, Cursor, VS Code, Antigravity, Gemini CLI, Windsurf, Cline, Continue, Copilot and more.</p></div>
-    <div class="card"><div class="e">📐</div><h3>ORDER</h3><p>Every repo gets a README, an ABOUT.md with story + marketing copy, LICENSE, CHANGELOG, tests, CI, backups and clean commits. Scored 0–100, from "flat" to "tuna can".</p></div>
-    <div class="card"><div class="e">🧠</div><h3>Memory + conscience</h3><p>Reads CHODE.md / AGENTS.md / CLAUDE.md natively. Remembers facts, decisions and preferences across sessions. Keeps a ledger of risky moments and a conscience file it updates from experience.</p></div>
-    <div class="card"><div class="e">🔎</div><h3>Local RAG</h3><p>A stdlib BM25 index of your codebase so the model reads only what matters. Fewer tokens, fewer dollars, better answers.</p></div>
-    <div class="card"><div class="e">🖥</div><h3>The Deck</h3><p>A zero-dependency browser GUI: streaming chat, diffs, permission buttons, ORDER score, todos, memory. Localhost only, token-protected.</p></div>
-    <div class="card"><div class="e">🚀</div><h3>Ship &amp; release</h3><p><code>/ship</code> writes the commit, refuses secrets, pushes, creates the GitHub repo. <code>/release</code> bumps, tags and publishes. Hugging Face too.</p></div>
-    <div class="card"><div class="e">🛡</div><h3>Safety without a nanny</h3><p>Four modes. Dangerous commands need a typed yes. Deny lists. Secrets redacted and never committed. Everything in the ledger.</p></div>
-    <div class="card"><div class="e">🆓</div><h3>Free &amp; offline</h3><p>Ollama, LM Studio, llama.cpp — any OpenAI-compatible server. Nothing leaves your machine. One dependency. MIT.</p></div>
+    <p class="small">Then type <code>chode</code> and press Enter.</p>
+    <p class="small muted">Needs Python 3.9 or newer; the Windows installer gets it for you if it is missing. One package. No account, no card. <a href="https://github.com/chchchadzilla/chode/blob/main/install.ps1">What do these scripts do?</a> (The other one is <code>install.sh</code>, in the same place.)</p>
   </div>
-
-  <h2>Works with</h2>
-  <p style="color:var(--muted)">Claude · GPT · Gemini · Grok · DeepSeek · Kimi · Llama · Mistral · Qwen · OpenRouter (incl. free models) · Groq · Cerebras · Together · Perplexity · Azure OpenAI · Ollama · LM Studio · llama.cpp · vLLM — and your existing Claude Pro/Max, ChatGPT Plus/Pro and Google AI Pro/Ultra plans.</p>
-
-  <footer>Made by <a href="https://github.com/chchchadzilla">Chad Keith</a>. It was called Chad Code until someone else took that name. MIT licensed. Keep the tuna can.</footer>
+  <figure>
+<pre class="term" tabindex="-1"><span class="p">$</span> chode race "Add a function slugify(text) to util.py …" --with claude,claude --check "python3 util.py"
+  🥫 race 1213-011735: 2 runners (claude-plan, claude-plan), each in its own copy of proj
+   1  claude-plan · sonnet  <span class="ok">Done</span>  0:07  1 file +13 −0  check passed (0.0s)
+   2  claude-plan · sonnet  <span class="ok">Done</span>  0:10  1 file +20 −0  check passed (0.0s)
+  <span class="dim">1 claude-plan · sonnet</span>
+     I added `slugify(text)` to `util.py`. I haven't run it, as you asked.
+  <span class="dim">2 claude-plan · sonnet</span>
+     I added `slugify(text)` to `util.py`, with the three asserts under `if __name__ == '__main__'`.
+  keep which one? (passed the check: 1, 2)
+  <span class="p">›</span> 2
+  <span class="ok">✓ kept runner 2</span>: 1 file changed in …/proj
+    util.py
+    undo: /runs undo   ·   the runners' full diffs are parked for 14 days in …/trash</pre>
+    <figcaption>A real run, 13 December 2026, on a Claude subscription. Shortened; nothing added.</figcaption>
+  </figure>
 </div>
+
+<section aria-labelledby="h-steps">
+  <h2 id="h-steps">Three steps</h2>
+  <ol class="steps">
+    <li><h3>Paste one line</h3><p class="muted small">Copy the line for your computer from the top of this page and paste it. That installs CHODE.</p></li>
+    <li><h3>Type <code>chode</code></h3><p class="muted small">Press Enter. The first run starts on a free model. No account, no key, no questions first.</p></li>
+    <li><h3>Say what you want</h3><p class="muted small">"Make me a page that shows the time in big letters." It asks before it changes a file or runs a command.</p></li>
+  </ol>
+</section>
+
+<section aria-labelledby="h-race">
+  <div class="two">
+    <div>
+      <h2 id="h-race">New in 2.0.1: Race</h2>
+      <p>Give one task to several brains at once. A brain is a model CHODE can use: your Claude, ChatGPT or Gemini subscription, an API key, or a model on your own computer.</p>
+      <p>Each runner works in its own private copy of your project, so your files stay as they are. You see who needs you, who is working and who is done, what each one changed, and whether your check passed.</p>
+      <p>Then you keep the best one. Keep can be undone. The others are parked for 14 days, not deleted.</p>
+      <p class="muted small"><code>chode race "&lt;task&gt;"</code> starts a race. <code>chode side "&lt;task&gt;"</code> sends one runner off in the background while you keep working. <code>chode runs</code> shows them all.</p>
+      <p class="muted small">The same thing lives in your browser as the Deck (<code>chode gui</code>): a wall of runners, and a view of each one's changes where you click a line, write a note, and send your notes back with the code they point at.</p>
+    </div>
+    <div class="wall pic" aria-hidden="true">
+      <div class="runner need"><div class="t"><span>1 · claude-plan</span><span class="pill s-need">Needs you</span></div><div class="m">0:41 · 2 files +38 −4</div><div class="m">wants: bash $ npm test</div><span class="fake go">Allow</span><span class="fake">Deny</span><span class="fake">Open</span></div>
+      <div class="runner"><div class="t"><span>2 · codex-plan</span><span class="pill s-work">Working</span></div><div class="m">0:39 · 1 file +12 −0</div><div class="m">edit_file src/app.css</div></div>
+      <div class="runner"><div class="t"><span>3 · ollama · qwen3-coder</span><span class="pill s-done">Done</span></div><div class="m">0:31 · 2 files +30 −1 · check passed</div><span class="fake">See changes</span><span class="fake go">Keep</span><span class="fake">Drop</span></div>
+    </div>
+  </div>
+  <p class="muted small pic" style="margin-top:14px">The picture on the right is a drawing of the Deck's wall, not a recording: three runners, one waiting for a yes or no, one working, one done with its check passed.</p>
+</section>
+
+<section aria-labelledby="h-cost">
+  <h2 id="h-cost">What it costs</h2>
+  <div class="scroll"><table class="stack">
+    <caption>CHODE is free. The brain it uses can be free too.</caption>
+    <thead><tr><th scope="col">What</th><th scope="col">Cost</th><th scope="col">Good to know</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">CHODE itself</th><td data-l="Cost">$0</td><td data-l="Good to know">MIT licence. No account. No telemetry. One dependency.</td></tr>
+      <tr><th scope="row">The free community model</th><td data-l="Cost">$0</td><td data-l="Good to know">What a first run uses. No key. Slower, and limited in how much you can ask.</td></tr>
+      <tr><th scope="row">A subscription you already pay for</th><td data-l="Cost">No extra bill</td><td data-l="Good to know">Claude, ChatGPT or Google AI plans, through their own command-line programs. No API key.</td></tr>
+      <tr><th scope="row">Your own API key</th><td data-l="Cost">You pay the provider</td><td data-l="Good to know">Per use, at the provider's prices. CHODE adds nothing.</td></tr>
+      <tr><th scope="row">A model on your computer</th><td data-l="Cost">$0</td><td data-l="Good to know">For example Ollama. Nothing leaves your computer.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section aria-labelledby="h-does">
+  <div class="hd"><h2 id="h-does">What else it does</h2><svg class="can" viewBox="0 0 120 84" role="img" aria-label="A tuna can"><ellipse cx="60" cy="66" rx="52" ry="14" fill="var(--panel2)" stroke="var(--line)" stroke-width="2"/><rect x="8" y="20" width="104" height="46" fill="var(--panel2)"/><path d="M8 20v46M112 20v46" stroke="var(--line)" stroke-width="2"/><rect x="8" y="30" width="104" height="26" fill="var(--accent)"/><text x="60" y="49" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="15" fill="var(--on-accent)" letter-spacing="2">CHODE</text><ellipse cx="60" cy="20" rx="52" ry="14" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><ellipse cx="60" cy="20" rx="40" ry="9" fill="none" stroke="var(--line)" stroke-width="2"/></svg></div>
+  <div class="cards">
+    <div class="card"><h3>Asks first</h3><p>By default it asks before it changes a file or runs a command. Four settings, from look-only to hands-off.</p></div>
+    <div class="card"><h3>Undo</h3><p>Every file it changes is saved first. One command puts it back.</p></div>
+    <div class="card"><h3>Remembers</h3><p>What you decided and how you like things, across sessions. You can read and delete what it remembers.</p></div>
+    <div class="card"><h3>Brings your setup along</h3><p>One command imports your rules, commands and tool servers from other coding helpers. Nothing is removed there.</p></div>
+    <div class="card"><h3>Keeps the project in order</h3><p>A real README, a changelog, tests, backups. It scores the project and fixes what is missing when you ask.</p></div>
+    <div class="card"><h3>Ships it</h3><p>Saves your work to git and publishes it, after checking that no password or key is about to go public.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="h-orca">
+  <h2 id="h-orca">CHODE and Orca, honestly</h2>
+  <p class="muted">Orca is a desktop app for running coding agents. CHODE 2.0.1 was built after reading how Orca works and what its users report. Checked 13 December 2026 against Orca v1.4.308. Every Orca cell links to Orca's own page.</p>
+  <div class="scroll"><table class="stack">
+    <caption>Six things you can check yourself</caption>
+    <thead><tr><th scope="col">Question</th><th scope="col">Orca</th><th scope="col">CHODE</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Racing several agents on one task</th><td data-l="Orca">Its docs call this its "killer move" and list seven steps you do by hand, including pasting the same prompt into all three. <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/recipes/parallel-agents.mdx">Source</a></td><td data-l="CHODE">One command: <code>chode race "&lt;task&gt;"</code></td></tr>
+      <tr><th scope="row">What an agent may do by default</th><td data-l="Orca">New launches pass each agent's permission-bypass flag, for example <code>--dangerously-skip-permissions</code> for Claude. <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/supported.mdx">Source</a></td><td data-l="CHODE">Asks before it changes a file or runs a command. A runner may edit only its own copy without asking.</td></tr>
+      <tr><th scope="row">Usage data sent to the maker</th><td data-l="Orca">On for new installs, sent to PostHog. You can turn it off in Settings or with <code>DO_NOT_TRACK=1</code>. Sources: <a href="https://github.com/stablyai/orca/blob/main/src/shared/telemetry/telemetry-settings-types.ts">the default</a>, <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/telemetry.mdx">what is sent and how to stop it</a></td><td data-l="CHODE">None. <code>chode privacy</code> lists every address it can contact.</td></tr>
+      <tr><th scope="row">Download</th><td data-l="Orca">The Windows installer is over 200 MB. <a href="https://github.com/stablyai/orca/releases">Source</a></td><td data-l="CHODE">About 1 MB of Python source, plus Python itself if you do not have it.</td></tr>
+      <tr><th scope="row">Agents working side by side</th><td data-l="Orca">They work in git worktrees, which share one stash. An open issue describes one agent's stash command affecting another's work. <a href="https://github.com/stablyai/orca/issues/13695">Source</a></td><td data-l="CHODE">Each runner gets its own private repository, so its stash, branches and settings are its own.</td></tr>
+      <tr><th scope="row">Needs a git repository</th><td data-l="Orca">Yes. You start by adding an existing one. <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/first-session.mdx">Source</a></td><td data-l="CHODE">No. A plain folder works, and CHODE adds no <code>.git</code> to it.</td></tr>
+    </tbody>
+  </table></div>
+  <h3 style="margin-top:22px">Where Orca is the bigger tool</h3>
+  <p class="muted">Orca is a desktop app with a signed installer. It runs more than thirty agent programs side by side in their own terminals. It has a phone app, bots that react to Slack, GitHub and Linear, a built-in browser, and it can operate other apps on your computer. CHODE has none of those. If you want them, use Orca.</p>
+</section>
+
+<section aria-labelledby="h-faq">
+  <h2 id="h-faq">Questions</h2>
+  <details><summary>Do I need to know how to code?</summary><p>No. You say what you want in plain words. CHODE explains what it is about to do and asks before it does it.</p></details>
+  <details><summary>Is it free?</summary><p>CHODE is free and open source under the MIT licence. The only thing that can cost money is the brain, and only if you choose a paid one. The table above lists the choices.</p></details>
+  <details><summary>What does it send, and where?</summary><p>Your messages, and the files and command output the brain reads while it works, go to the brain you chose. Nothing goes to us: there is no telemetry and no account. Run <code>chode privacy</code> to see every address it can contact with your settings.</p></details>
+  <details><summary>Does it work on Windows?</summary><p>Yes: Windows 10 or 11, in PowerShell. Also macOS and Linux.</p></details>
+  <details><summary>What happens to my files during a race?</summary><p>Nothing, until you keep a runner. Keep brings that runner's changes into your project and can be undone. If you edited the same lines in the meantime, nothing is written. Work you drop is parked for 14 days.</p></details>
+  <details><summary>What if I close the window during a race?</summary><p>On Windows, closing the terminal stops the runners. What they did so far stays in their copies, and <code>chode runs</code> shows it.</p></details>
+</section>
+
+<section aria-labelledby="h-go">
+  <h2 id="h-go">Start</h2>
+  <p>Windows: <code>irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex</code></p>
+  <p>macOS or Linux: <code>curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh</code></p>
+  <p class="small">Then type <code>chode</code> and press Enter.</p>
+</section>
+</main>
+
+<footer>
+  <p>MIT licence. <a href="https://github.com/chchchadzilla/chode">github.com/chchchadzilla/chode</a></p>
+  <p>No cookies. No trackers. This page made one request: itself.</p>
+</footer>
+</div>
+<div class="sr" aria-live="polite" id="said"></div>
+<script>
+(function(){var d=document,m=/Win/i.test(navigator.platform||navigator.userAgent)?'win':'nix',b=d.getElementById('install'),f=b&&b.querySelector('[data-os='+m+']');
+if(f&&b.firstElementChild!==f)b.insertBefore(f,b.firstElementChild);
+d.addEventListener('click',function(e){var t=e.target;if(!t.dataset||!t.dataset.copy)return;var s=d.getElementById(t.dataset.copy).textContent;
+function ok(){t.textContent='Copied';d.getElementById('said').textContent='Copied';setTimeout(function(){t.textContent='Copy'},1800)}
+if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(ok,function(){})}
+else{var a=d.createElement('textarea');a.value=s;d.body.appendChild(a);a.select();try{d.execCommand('copy');ok()}catch(x){}a.remove()}})})();
+</script>
 </body>
 </html>
