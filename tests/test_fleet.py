@@ -456,3 +456,61 @@ def test_an_edit_made_right_after_the_copy_is_never_missed(project):
         assert [r["path"] for r in fleet.changes(base, path)] == ["app.py"], f"copy {i}: the edit was not seen"
     (repo / "sub" / "util.py").write_text("x = 7\n", encoding="utf-8")       # … and the same for the user's own edits
     assert "x = 7" in git(["show", f"{fleet.snapshot(repo).commit}:sub/util.py"], repo)
+
+
+def test_an_ignored_chode_folder_does_not_hide_a_runners_work(project, mock_llm):
+    """Found with a real subscription: CHODE's own search index adds `.chode/` to .gitignore, and git then refused
+    the snapshot outright. The board read that as "no changes" and cleared the runners away."""
+    from mock_server import per_conversation
+    repo, cfg, app = project
+    seed(repo)
+    (repo / ".gitignore").write_text("ignored.txt\n.env\n# chode local state\n.chode/\n", encoding="utf-8")
+    (repo / ".chode").mkdir()
+    (repo / ".chode" / "index.json").write_text("{}", encoding="utf-8")
+    (repo / ".chode" / "hooks.json").write_text("{}", encoding="utf-8")
+    commit_all(repo, "ignore chode state")
+    base = fleet.snapshot(repo)                                      # this used to raise
+    path, _ = wt_for(base)
+    assert (path / ".chode" / "hooks.json").exists() and not (path / ".chode" / "index.json").exists()
+    (path / ".chode" / "index.json").write_text('{"built": 1}', encoding="utf-8")
+    (path / "app.py").write_text("changed\n", encoding="utf-8")
+    assert [r["path"] for r in fleet.changes(base, path)] == ["app.py"]
+    # the whole way through, with the search index switched ON in the runner (as it is for real users)
+    script = per_conversation([{"content": "", "tool_calls": [{"name": "search_codebase", "arguments": {"query": "one two"}}]},
+                               {"content": "", "tool_calls": [{"name": "write_file", "arguments": {"path": "found.txt", "content": "ok\n"}}]}, "Done."])
+    with mock_llm(script=script) as m:
+        e = entry(m.url)
+        e["overrides"]["rag"] = {"auto_index": True}
+        run = fleet.new_run([e], cwd=repo)
+        run.start_all()
+        wait_for(run, ("done",))
+    s = run.summary(1)
+    assert s["files"] == 1 and not s["unread"] and [r["path"] for r in run.changes(1)] == ["found.txt"]
+    assert (run.worktree(1) / ".gitignore").read_bytes() == (repo / ".gitignore").read_bytes()    # the runner's CHODE left it alone
+    run.drop_all()
+
+
+def test_a_runner_whose_changes_cannot_be_read_is_never_cleared_away(project, monkeypatch):
+    from chode import board
+    repo, cfg, app = project
+    seed(repo)
+    run = fleet.new_run([{"task": "x", "provider": "local", "model": "m", "mode": "edits"}], cwd=repo)
+    fleet._write_json(run.dir / "1" / "state.json", {"status": "done", "started": 1, "ended": 2, "heartbeat": 2})
+    (run.worktree(1) / "work.txt").write_text("precious\n", encoding="utf-8")
+    real = fleet._tree
+
+    def broken(cwd, *a, **kw):
+        if str(cwd).startswith(str(fleet.WT_DIR)):
+            raise fleet.FleetError("git add failed: disk full")
+        return real(cwd, *a, **kw)
+    monkeypatch.setattr(fleet, "_tree", broken)
+    s = run.summary(1)
+    assert s["unread"] and "disk full" in s["unread"] and s["files"] == 0
+    assert any("could not read its changes" in ln for ln in board.table(run, board.rows_of(run), width=200))
+    with pytest.raises(fleet.FleetError, match="NOT dropped"):
+        run.drop(1)
+    assert run.drop_all() == [] and run.undropped and (run.worktree(1) / "work.txt").exists()
+    assert any("NOT dropped" in ln for ln in board.drop(run, "all")) and run.worktree(1)
+    assert board.decide(run) is None and (run.worktree(1) / "work.txt").read_text(encoding="utf-8") == "precious\n"
+    monkeypatch.setattr(fleet, "_tree", real)
+    assert run.summary(1)["files"] == 1 and run.drop(1)              # readable again → parked, then dropped

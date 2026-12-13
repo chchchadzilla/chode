@@ -131,6 +131,8 @@ class Index:
         self.file.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
         if self.vectors is not None and self.dims:
             self.vec_file.write_bytes(self.vectors.tobytes())
+        if os.environ.get("CHODE_FLEET_RUNNER"):
+            return                    # a runner's copy is judged by what the TASK changed: leave its .gitignore alone
         gi = self.cwd / ".gitignore"
         try:  # make sure the index never gets committed
             txt = gi.read_text(encoding="utf-8") if gi.exists() else ""

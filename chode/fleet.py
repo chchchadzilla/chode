@@ -33,7 +33,7 @@ WT_DIR = CONFIG_DIR / "wt"                      # runners' copies; short on purp
 TRASH_DAYS = 14
 
 # CHODE's own scratch files: never part of a snapshot, a diff or a keep
-NOISE = (".chode/index.json",)
+NOISE = (".chode/index.json", ".chode/index.vec")
 # kept out of a plain folder's shadow repository (a git repo uses its own .gitignore)
 SHADOW_EXCLUDES = sorted(d + "/" for d in SKIP_DIRS if d != ".chode") + [
     ".env", ".env.*", "*.pyc", ".DS_Store", "Thumbs.db"]
@@ -110,10 +110,6 @@ def _ident_env(cwd, git_dir=None):
     return {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": mail, "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": mail}
 
 
-def _noise_spec():
-    return ["--", "."] + [f":(exclude){n}" for n in NOISE]
-
-
 def _tree(cwd, git_dir=None, work_tree=None, seed_index=None):
     """The tree of everything in the folder right now (tracked + untracked − ignored), built in a throwaway
     index so the real one is never touched."""
@@ -126,10 +122,11 @@ def _tree(cwd, git_dir=None, work_tree=None, seed_index=None):
             # against the index file's own timestamp, and a fresh timestamp would make it skip that check.
             shutil.copy2(seed_index, idx)
         env = {"GIT_INDEX_FILE": idx}
-        _git(["add", "-A"] + _noise_spec(), cwd, git_dir=git_dir, work_tree=work_tree, env=env, timeout=900)
-        for n in NOISE:                         # seeded from an index that already tracked it? drop it
-            _git(["rm", "-q", "--cached", "--ignore-unmatch", "--", n], cwd, git_dir=git_dir, work_tree=work_tree,
-                 env=env, check=False)
+        _git(["add", "-A"], cwd, git_dir=git_dir, work_tree=work_tree, env=env, timeout=900)
+        # CHODE's own scratch files leave the index again. (Not an exclude pathspec on `add`: git refuses one that
+        # points into a folder the project's .gitignore ignores, and `.chode/` usually is ignored.)
+        _git(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"] + list(NOISE), cwd, git_dir=git_dir,
+             work_tree=work_tree, env=env)
         return _git(["write-tree"], cwd, git_dir=git_dir, work_tree=work_tree, env=env)
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -947,16 +944,18 @@ class Run:
         hit = self._cache.get(n)
         if hit and hit[0] == stamp and not fresh:
             return hit[1]
-        try:
-            rows = changes(self.base, wt)
-        except FleetError:
-            rows = hit[1] if hit else []
+        rows = changes(self.base, wt)           # a failure here must be seen: it is NOT "no changes"
         self._cache[n] = (stamp, rows)
         return rows
 
     def summary(self, n, with_changes=True):
         sp, st = self.spec(n), self.state(n)
-        rows = self.changes(n) if with_changes else []
+        rows, unread = [], ""
+        if with_changes:
+            try:
+                rows = self.changes(n)
+            except FleetError as e:
+                unread = str(e)
         end = st.get("ended") or (time.time() if st["status"] in LIVE else st.get("heartbeat") or time.time())
         return {"n": n, "run": self.id, "task": sp.get("task", ""), "hint": sp.get("hint", ""),
                 "provider": st.get("provider") or sp.get("provider") or "", "model": st.get("model") or sp.get("model") or "",
@@ -965,7 +964,7 @@ class Run:
                 "tokens_in": st.get("tokens_in", 0), "tokens_out": st.get("tokens_out", 0), "cost": st.get("cost", 0),
                 "plan": st.get("plan", False), "error": st.get("error", ""), "final": st.get("final", ""),
                 "files": len(rows), "added": sum(r["added"] for r in rows), "deleted": sum(r["deleted"] for r in rows),
-                "kept": self.meta.get("kept") == n, "gone": self.worktree(n) is None, "check": st.get("check")}
+                "kept": self.meta.get("kept") == n, "gone": self.worktree(n) is None, "unread": unread}
 
     def summaries(self, with_changes=True):
         return [self.summary(n, with_changes) for n in self.numbers()]
@@ -1080,14 +1079,24 @@ class Run:
             dest = self.dir.parent / "trash" / f"{self.id}-{n}.patch"
             try:
                 parked = str(dest) if park(self.base, wt, dest) else None
-            except FleetError:
-                parked = None
+            except FleetError as e:             # its changes could not be saved, so its copy stays where it is
+                raise FleetError(f"runner {n} was NOT dropped: its changes could not be parked ({e}). "
+                                 f"Its copy is untouched: {wt}")
             remove_copy(self.base, wt, sp.get("ref", ""))
         self._cache.pop(n, None)
         return parked
 
     def drop_all(self):
-        return [self.drop(n) for n in self.numbers() if self.worktree(n)]
+        """Drop every runner that can be dropped safely. Returns the parked patch paths (None = had no changes);
+        a runner whose changes can't be parked keeps its copy and is reported in `self.undropped`."""
+        out, self.undropped = [], []
+        for n in self.numbers():
+            if self.worktree(n):
+                try:
+                    out.append(self.drop(n))
+                except FleetError as e:
+                    self.undropped.append((n, str(e)))
+        return out
 
 
 def new_run(entries, kind="race", cwd=None, label="", setup="", copy=COPY_IGNORED):

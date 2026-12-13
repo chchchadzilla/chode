@@ -214,7 +214,13 @@ def table(run, rows=None, width=None):
     brain_w = min(30, max([len(brain_label(r["provider"], r["model"])) for r in rows] + [8]))
     for r in rows:
         files = f"{r['files']} file{'' if r['files'] == 1 else 's'} +{r['added']} −{r['deleted']}" if r["files"] else "no changes"
-        if r["status"] == "waiting" and r.get("waiting"):
+        if r.get("unread"):
+            files = "changes unreadable"
+        if r["gone"]:
+            files = "copy cleared"
+        if r.get("unread") and r["status"] not in LIVE:
+            note = "could not read its changes: " + r["unread"]
+        elif r["status"] == "waiting" and r.get("waiting"):
             note = "wants: " + r["waiting"].get("summary", "")
         elif r["status"] == "failed":
             note = r["error"] or "failed"
@@ -399,6 +405,7 @@ def keep(run, n):
         lines[0] = dim(f"  runner {n} changed nothing that isn't already in your files")
     parked = [p for p in run.drop_all() if p]
     lines.append(dim("    undo: /runs undo" + (f"   ·   the runners' full diffs are parked for {fleet.TRASH_DAYS} days in {Path(parked[0]).parent}" if parked else "")))
+    lines += [yellow(f"    {why}") for _n, why in getattr(run, "undropped", [])]
     return lines
 
 
@@ -409,12 +416,21 @@ def drop(run, which="all"):
         ns = [int(which)] if str(which).isdigit() and int(which) in run.numbers() else []
         if not ns:
             return [red(f"  ✗ there is no runner {which} in this run")]
-    parked = [run.drop(n) for n in ns]
-    kept = [p for p in parked if p]
     if not ns:
         return [dim("  nothing left to drop in this run")]
-    return [f"  dropped runner{'s' if len(ns) != 1 else ''} {', '.join(map(str, ns))}" +
-            (dim(f" — parked for {fleet.TRASH_DAYS} days: {Path(kept[0]).parent}") if kept else dim(" (they had changed nothing)"))]
+    done, kept, lines = [], [], []
+    for n in ns:
+        try:
+            p = run.drop(n)
+            done.append(n)
+            if p:
+                kept.append(p)
+        except FleetError as e:
+            lines.append(red(f"  ✗ {e}"))
+    if done:
+        lines.insert(0, f"  dropped runner{'s' if len(done) != 1 else ''} {', '.join(map(str, done))}" +
+                     (dim(f" — parked for {fleet.TRASH_DAYS} days: {Path(kept[0]).parent}") if kept else dim(" (nothing had been changed)")))
+    return lines
 
 
 def undo(run):
@@ -451,7 +467,13 @@ def decide(run, cfg=None, check=None):
     for ln in results(run, rows):
         print(ln)
     ok = [r["n"] for r in rows if r["files"] and not r["gone"]]
+    blind = [r for r in rows if r.get("unread") and not r["gone"]]
+    for r in blind:
+        print(red(f"  ✗ runner {r['n']}: could not read what it changed ({r['unread']})"))
+        print(dim(f"    its copy is untouched: {run.worktree(r['n'])}"))
     if not ok:
+        if blind:               # never clear away a copy whose contents could not be read
+            return None
         print(dim("  no runner changed anything, so there is nothing to keep.") if all(r["status"] != "failed" for r in rows)
               else dim("  nothing to keep. `chode why` explains a failed brain."))
         for ln in drop(run, "all"):
