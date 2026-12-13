@@ -131,10 +131,10 @@ chode [command] [args] [-p PROMPT] [-c] [--provider P] [--model M] [--mode MODE]
 | `gui [--port N]` | the Deck |
 | `race "<task>" [-n N] [--with a,b] [--check "cmd"] [--mode M] [--json] [--no-wait]` | several brains on one task, each in its own private copy; keep the best. `--json` prints the result and answers "no" to any request |
 | `side "<task>" [--with a] [--mode M]` | one runner in the background |
-| `runs [board \| diff n \| keep n \| undo \| tell n "msg" \| stop [n] \| drop n\|all \| clean [--yes] \| trash] [--run ID] [--json]` | everything about this project's runs; see [fleet.md](fleet.md) |
+| `runs [board \| diff n \| keep n \| undo \| tell n "msg" \| stop [n] \| drop n\|all [--yes] \| clean [--yes] \| trash] [--run ID] [--json]` | everything about this project's runs; see [fleet.md](fleet.md) |
 | `sessions [words] [--json]` | this project's saved sessions; with words, the ones that mention them |
 | `privacy` | every address CHODE can contact with your settings, and what it keeps on this computer |
-| `uninstall [--yes] [--keep-data \| --delete-data]` | remove the shortcuts the installer made, stop live runners, delete `~/.chode` only if you say so, and print the one command that removes the program |
+| `uninstall [--yes] [--keep-data \| --delete-data]` | remove the CHODE shortcuts the installer made, stop live runners, delete CHODE's own files in `~/.chode` only if you say so (anything else in that folder is left alone), and print the command that removes the program the way it was installed here |
 | `mcp-serve [--mode M] [--host claude\|codex\|gemini] [--ask-on-tty]` | run CHODE as an MCP server on stdio (`--host` is what `ride` uses: no prompting, only the tools the vendor lacks) |
 | `fix` · `why` · `lifeline` | connection doctor · test the connection and explain a failure in full · fallback ladder |
 | `cans` | the stack |

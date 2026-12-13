@@ -5,8 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](
 
 ## [2.0.1] - 2026-12-13
 
-**Race.** Written after taking Orca (the desktop "agent IDE", v1.4.308) apart: its docs, its source, and what its
-users report. Orca's own docs call racing several agents on one task its "killer move", and then list seven steps
+**Race.** Written after taking Orca (the desktop "agent IDE") apart: its docs and source as they stood on 12 December
+2026, its v1.4.308 release, and what its users report. Orca's own docs call racing several agents on one task its "killer move", and then list seven steps
 to do by hand. In CHODE it is one command, and the things Orca's issue tracker shows going wrong around it (work
 lost to shared git state, runs that fail silently, hidden processes, a default of no permission prompts) are
 designed out. Each bullet below says which.
@@ -16,7 +16,8 @@ designed out. Each bullet below says which.
   you set up (a signed-in subscription, a key, a local server), or the ones you name with `--with claude,codex`.
   With a single brain, two runners take different approaches. A live board shows each runner; when they finish
   you see what each one did and keep one. `--check "<cmd>"` runs your tests in every runner's copy. `--json`
-  for scripts. A race never sends your project to a brain you didn't set up.
+  for scripts. A race uses the brain you are on, then the others you set up; it never adds the free community
+  model on its own, and a runner never switches brains: if its brain fails, that runner shows Failed.
 - **`chode side "<task>"`** (and `/side`). One runner in the background while you keep working; the next prompt
   tells you when it needs you or has finished.
 - **`chode runs`** (and `/runs`): `board`, `diff`, `keep`, `undo`, `tell`, `stop`, `drop`, `clean`, `trash`.
@@ -28,8 +29,12 @@ designed out. Each bullet below says which.
 - **Keep is all or nothing, and can be undone.** A file is replaced only where it is still what the runner
   started from; where you edited too, it is merged line by line; if that would conflict, nothing is written.
   `undo` puts your files back and leaves alone anything you changed since.
-- **Drop parks first.** A runner's whole diff is saved as a patch for 14 days before its copy is removed; if it
-  cannot be saved, the copy stays. Nothing is deleted on a rule or a timer.
+- **Drop parks first.** A runner's whole diff is saved as a patch before its copy is removed, together with the
+  ignored files it changed; if they cannot be saved, the copy stays. Parked work is deleted after 14 days.
+- **Work a diff can't show is never called "no changes".** A runner that only touched files your ignore rules
+  hide (an edited `.env`), or wrote into a folder that is a git repository of its own, is listed with what it
+  left, and its copy is not cleared until you say so. Tools' by-products (`node_modules/`, `__pycache__/`) are
+  not counted as work, and are no longer copied for every runner in a project without a `.gitignore`.
 - **Exact state, six words:** Needs you, Working, Done, Failed, Stopped, Stale. A runner reports through files it
   writes itself, so a dead runner is *Stale*, never "ready". Its permission requests appear on the board and in
   the Deck; in `ask` mode a runner may edit its own copy and still asks before every command.
@@ -43,8 +48,9 @@ designed out. Each bullet below says which.
   (now enforced by a Content-Security-Policy header).
 - **`chode privacy`** (and `/privacy`): every address CHODE can contact with your settings, worked out from the
   live config. A test holds every host name in the source to an allow-list.
-- **`chode uninstall`**: removes the shortcuts the installer made, stops live runners, asks before deleting
-  `~/.chode`, prints the one command that removes the program.
+- **`chode uninstall`**: removes the shortcuts the installer made, stops live runners, asks before deleting your
+  data (only CHODE's own files in `~/.chode`; anything else in that folder is left and named), and prints the
+  command that removes the program the way it was installed here (pip, pipx, or `install.sh`'s own environment).
 - **`chode sessions [words]`**, and `/resume <words>`: find a past session by what was said or by what the tools
   did (a file name, a command).
 - **A landing page** (`site/index.html`) that is one request and 23 KB: what CHODE is in plain words, the
@@ -56,9 +62,10 @@ designed out. Each bullet below says which.
   python.org installer, which it runs only if it is signed by the Python Software Foundation), installs into a
   per-user Python so `chode` lands on the PATH, and leaves a **CHODE** shortcut on the Desktop and in the Start
   menu plus a `Documents\CHODE` folder. No registry edits, no PATH edits of its own.
-- **`install.sh` no longer needs git**, checks for Python 3.9+, and on a locked system Python (Debian, Ubuntu,
-  Homebrew) makes a private environment instead of printing pip's `externally-managed-environment` error.
-- **A permission card in the Deck waits for you.** It used to be denied after 15 minutes.
+- **`install.sh` no longer needs git**, checks for Python 3.9+, and where pip can't install for your user (a
+  locked system Python on Debian, Ubuntu or Homebrew; a Python without pip; inside a virtual environment) makes
+  a private environment instead of printing pip's error.
+- **A permission card in the Deck waits for you** for a whole day. It used to be denied after 15 minutes.
 - The README's start section is three steps and says "press Enter": the first run needs no setup.
 
 ### Fixed
@@ -73,10 +80,46 @@ designed out. Each bullet below says which.
   writes now need a typed `yes` in every mode, like a dangerous command.
 - The Deck: an oversized upload left its body on the connection; markdown links now open with `noreferrer`.
 
+### Fixed before release, found by an adversarial review
+Three reviewers were given this version and one job: break it. They reported 30 problems, each with a script that
+reproduces it. All 30 are fixed and the scripts no longer reproduce.
+- **Commands that never ask could write files.** `git diff --output=<file>` and `git log --output=<file>` rode
+  through on the default allow-list, so a model could overwrite any file unasked, and by writing a copy's
+  `.git/config` make git run a program in your session the next time the board refreshed. Such options now
+  ask, `git branch` is allowed only in its listing forms, and CHODE reads a runner's changes through git
+  bookkeeping of its own: nothing a runner writes into its copy's `.git` is ever consulted.
+- **`.git` under another name.** `.GIT`, `.git.`, `GIT~1` and `.git::$INDEX_ALLOCATION` open `.git` on Windows
+  and got past the typed-`yes` prompt. They are recognised now, as are CHODE's own control files.
+- **Keep and undo were wrong for a folder that became a file** (or the reverse), for symlinks, and for file
+  names with quotes or line breaks; a keep could write through a symlink to a file outside the project; and a
+  keep cut off half-way could not be undone. Keep now refuses anything that would swallow files the runner
+  never saw, never writes through a link, records what it will do before the first write, and undo is exact.
+- **Stop** could miss a runner in its first instant or during a long setup command, could signal an unrelated
+  program that had been given a dead runner's process id, and left behind what a runner had started in the
+  background. A runner is now known by its process id and start time, is marked Stopped only once it is gone,
+  and takes what it started with it. A runner whose id was recycled no longer shows Working for ever.
+- **Answering "always allow" to a runner** saved the runner's private switches (no backups, no auto-commit, its
+  brain) into your config. Only the answer is saved now.
+- **A runner whose brain failed could fall back to the free community model.** A runner is one brain.
+- A run cut off while its copies were being made left folders nobody listed; `runs clean` stopped at the first
+  copy it could not park; a folder that is a brand-new git repository made the whole snapshot fail.
+- **The Deck:** the bare address redirected to the keyed link, so any program on the computer could get the key
+  (it no longer does, and requests from other sites or a wrong `Host` are refused); resuming a past session
+  wrote it over the one you had left (in the terminal's `/resume` too); **Stop** waited for the model's first
+  word (seven seconds, measured; now about half a second); a stop between two tool calls left the conversation
+  in a state the model refuses; `/plans` waited for a keyboard the page doesn't have; the diff view dropped
+  removed lines that begin with `-- ` and added ones that begin with `++ `; a refused Tell lost what you typed.
+- **`chode privacy`** called `ollama`, `lmstudio` and `local` "this computer" even when the config pointed them
+  at another machine. It goes by the address now.
+- **Installers:** the Python installer is told `InstallLauncherAllUsers=0` (its default asks for an
+  administrator); the path of the Python it found is read from a UTF-8 file, not off the console, where an
+  accent in the user's folder name arrives garbled in Windows PowerShell 5.1.
+
 ### Notes
-- Verified here: 189 tests; the Deck driven in headless Chromium (race, review notes, keep, undo, stop,
-  phone layout); a real two-runner race on a Claude subscription; `install.sh` and `install.ps1` run with stand-in
-  commands under sh and PowerShell 7.
+- Verified here: 230 tests; the reviewers' reproduction scripts re-run against the fixes; the Deck driven in
+  headless Chromium (race, review notes, keep, undo, stop, a refused Tell, phone layout); a real two-runner race
+  on a Claude subscription; `install.sh` and `install.ps1` run with stand-in commands under sh and PowerShell 7;
+  the Orca facts on the landing page re-checked against its release page, issue tracker and source.
 - Not verified: anything on a real Windows machine (winget, the python.org installer, shortcut creation, Windows
   PowerShell 5.1 itself, runners when the terminal closes); races on Codex and Gemini subscriptions.
 - Not in this release: Orca's phone app, bots and connectors, built-in browser and computer use.

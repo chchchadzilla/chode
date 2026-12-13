@@ -36,11 +36,14 @@ chode side "write tests for utils.py"                     # one runner, in the b
 In a session, options come first and the rest is the task, word for word:
 `/race -n 2 --with claude,codex --check "npm test" add a dark mode toggle, don't break the tests`.
 
-- **Which brains.** Without `--with`, a race uses the brain you are using plus the others *you* set up: a signed-in
-  Claude / ChatGPT / Gemini subscription, a key you entered, a local server that is running. It never picks the
-  free community model for you, and with `fallbacks: false` it uses only the brain in use. `--with` takes provider
-  names (`anthropic`, `groq`, `ollama`, `pollinations`, …), `provider:model`, and the short names `claude` and
-  `codex` for the subscription bridges.
+- **Which brains.** Without `--with`, a race uses the brain you are on, then the others *you* set up: a signed-in
+  Claude / ChatGPT / Gemini subscription, a key you entered, a local server that is running. It never adds the
+  free community model on its own; if that is the brain you are already on (a fresh install with nothing else
+  set up), the start line says the task and files go to a public service. With `fallbacks: false` a race uses
+  only the brain in use. `--with` takes provider names (`anthropic`, `groq`, `ollama`, `pollinations`, …),
+  `provider:model`, and the short names `claude` and `codex` for the subscription bridges.
+- **A runner is one brain.** It never switches to another one. If its brain does not answer, that runner shows
+  *Failed* with the reason; your project is not quietly sent somewhere else.
 - **One brain only?** You still get a race: two runners on the same brain, each told to take a different approach
   (the simplest that works; the most robust).
 - **Permissions.** Runners use your session's mode. In `ask` they run as `edits`: a runner may change files in
@@ -51,14 +54,19 @@ In a session, options come first and the rest is the task, word for word:
 
 ## What a runner works on
 
-A **snapshot** of the folder exactly as it is right now: committed, uncommitted and untracked files (ignored
-files are left out, as git would). Making it changes nothing you can see:
+A **snapshot** of the folder exactly as it is right now: committed, uncommitted and untracked files. Left out:
+what your `.gitignore` ignores, and what tools leave behind by merely running (`node_modules/`, `__pycache__/`,
+virtual environments, caches) unless your project tracks it or your `.gitignore` says otherwise. So a project
+with no `.gitignore` does not get its `node_modules` copied for every runner. Making the snapshot changes
+nothing you can see:
 
 - In a git repository the snapshot is built with a throwaway index. Your index, `HEAD`, branches and stash are
   not touched, and no branch is created. One hidden ref per runner (`refs/chode/keep/…`) keeps the snapshot
   alive and is removed with the runner.
 - In a plain folder (no git), a shadow repository under `~/.chode/fleet/` holds the snapshots. The folder gets
-  no `.git`. The whole home folder or a folder with more than 20,000 files is refused with a plain message.
+  no `.git`. `.env` files stay out of the snapshot (they are copied in, see below); `build/`, `dist/` and
+  `vendor/` are included, because nobody has said they are throwaway. The whole home folder, or a folder with
+  more than 20,000 files or 500 MB, is refused with a plain message.
 
 Each runner then gets a **private repository** in `~/.chode/wt/`, not a git worktree. Worktrees share one
 stash, one set of branches and one config, so a `git stash pop` or `git branch -D` in one reaches into the
@@ -67,6 +75,13 @@ it has no remote to push to, and nothing it writes lands in your repository.
 
 Ignored files a runner needs are copied in: `.env`, `.env.local` and `.chode/` by default (`fleet.copy`).
 `fleet.setup` is a command run once in each fresh copy before the runner starts (`npm ci`, for example).
+
+A folder inside your project that is **a git repository of its own** (a cloned theme, a submodule) reaches a
+runner as an empty folder: its contents belong to the other repository. The start line names every such folder.
+
+CHODE reads what a runner changed from the copy's *files*, through bookkeeping of its own that the runner was
+never given. It never asks the copy's own `.git` anything, so nothing a runner writes there (a setting that runs
+a program, a hook, a different branch, deleting `.git` altogether) can run in your session or hide its changes.
 
 **A copy isolates work. It is not a sandbox.** A command you approve runs on your computer with your access.
 
@@ -102,10 +117,10 @@ runner's request is answered "no", exactly like `chode -p`.
 | `chode runs keep <n>` | bring its changes into your project, then clear the run away |
 | `chode runs undo` | put your files back as they were before the keep |
 | `chode runs tell <n> <message>` | send a finished runner back to work; it keeps its conversation and its files |
-| `chode runs stop [n]` | stop one runner, or all of them; what they did so far stays |
-| `chode runs drop <n>` / `drop all` | discard; the diff is parked first |
-| `chode runs clean` | list the copies of finished runners, ask, then remove them (diffs parked) |
-| `chode runs trash` | the parked diffs, each with the `git apply` line that brings it back |
+| `chode runs stop [n]` | stop one runner, or all of them, and whatever they started; what they did so far stays |
+| `chode runs drop <n>` / `drop all` | discard; what it changed is parked first |
+| `chode runs clean` | list the copies of finished runners, ask, then remove them (changes parked) |
+| `chode runs trash` | what is parked, each with how to bring it back |
 
 Add `--run <id>` to act on a run that is not the newest.
 
@@ -115,19 +130,39 @@ Add `--run <id>` to act on a run that is not the newest.
 - you changed it too → a line-by-line merge; if both changed the same lines, **nothing at all is written** and
   you are told which files clashed;
 - a file you edited that the runner deleted (or the other way round), or a binary file both changed → a clash,
-  never a silent overwrite.
+  never a silent overwrite;
+- the runner turned a folder into a file, or a file into a folder → done, but only if nothing of yours is in
+  the way: a folder that still holds files the runner never saw is a clash;
+- the way to a file now leads through a symlink you made since the snapshot → a clash. A keep never writes
+  through a link to somewhere else.
 
-Everything keep is about to touch is backed up first. `undo` restores those files exactly, and leaves alone any
-file you edited after the keep (it tells you which). If a file is locked half-way through, what was already
-written is put back.
+What keep is about to touch is written down and backed up **before the first file is written**. `undo` puts
+those files back exactly (folders it made go, folders it removed come back) and leaves alone any file you
+edited after the keep (it tells you which). If a file is locked half-way through, or you press Ctrl-C, what
+was already written is put back. If the window is closed in the middle of a keep, the next `chode runs undo`,
+or simply the next keep, puts the project back first.
+
+**What a diff can't carry.** A runner can also change files your ignore rules hide (an edited `.env`, a report
+it wrote into an ignored folder) or write into a folder that is its own git repository. Those are not in its
+diff, so a keep does not bring them over. They are never called "no changes" either: the board says
+`only ignored files`, names them, and leaves the copy alone until you decide. By-products (a `node_modules/` it
+installed, `__pycache__/`, `.coverage`) are not counted as work.
 
 **Drop parks, then removes.** A runner's whole diff is written to `~/.chode/fleet/<project>/trash/` as a patch
-before its copy goes away, and kept for 14 days. If the diff cannot be written, the copy is **not** removed and
-you are told where it is. Nothing is cleared automatically except a run in which no runner changed anything.
+before its copy goes away, and the ignored files it changed are copied next to it (`<run>-<n>.files/`). If
+that cannot be done, or they add up to more than 200 MB, the copy is **not** removed and you are told where it
+is (`chode runs drop <n> --yes` drops it anyway). Parked work is deleted after 14 days. Nothing else is removed
+without you saying so, with two exceptions that hold no work: a run in which no runner changed anything, and a
+run that was cut off before a single runner started.
 
 ## No hidden runners
 
 - A runner is one process that ends when its turn ends. There is no daemon.
+- `stop` marks a runner *Stopped* only once its process is really gone, and takes what it started with it. A
+  program one of its commands left running in the background (a dev server) ends when the runner ends, is
+  stopped or is dropped (macOS and Linux; on Windows `stop` ends the runner's whole process tree).
+- A runner is recognised by its process id **and** when that process started, so a different program that was
+  later given the same id is never taken for the runner and never signalled.
 - Leaving a session with runners you started still working asks: **w**ait, **s**top, or **l**eave them.
 - Coming back, the first prompt tells you once that a runner needs you or that a run finished.
 - `chode runs` always lists every runner with a copy on disk and how much space the copies use.
@@ -137,7 +172,9 @@ you are told where it is. Nothing is cleared automatically except a run in which
 ## Limits, said plainly
 
 - Needs git on the PATH (`winget install --id Git.Git` on Windows). The rest of CHODE does not.
-- Files tracked with Git LFS appear in a copy as their small pointer files, and submodules as empty folders.
+- Files tracked with Git LFS appear in a copy as their small pointer files. Submodules and other folders that
+  are git repositories of their own appear as empty folders, and a keep never changes what is inside them.
+- A file whose name is not valid UTF-8 can't be kept; the keep stops and names it. Rename it first.
 - A check command is yours: it runs in each copy with your access, like any command you type.
 - The copies are full checkouts of the working files. A large project times several runners takes disk space;
   `chode runs` shows how much, and keeping or dropping frees it.

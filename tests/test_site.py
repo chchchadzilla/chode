@@ -62,5 +62,5 @@ def test_the_transcript_is_the_real_one_and_the_copy_stays_plain():
     for hype in ("blazing", "seamless", "powerful", "revolutionary", "100x", "10x", "game-chang", "supercharge", "effortless"):
         assert hype not in TEXT.lower(), hype
     # the comparison is dated, sourced, and says where the other tool is better
-    assert "Checked 13 December 2026 against Orca v1.4.308" in TEXT and "Where Orca is the bigger tool" in TEXT
+    assert "Checked 13 December 2026 against Orca's source as it stood on 12 December 2026 and its v1.4.308 release" in TEXT and "Where Orca is the bigger tool" in TEXT
     assert len(re.findall(r'href="https://github\.com/stablyai/orca/[^"]+"', HTML)) == 7

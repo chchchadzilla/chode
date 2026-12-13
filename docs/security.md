@@ -64,9 +64,14 @@ contacted only when you use a feature (`web_fetch`, `/ship`, image generation, `
 from the live config, and `tests/test_board.py` holds every host name in the source to an allow-list, so a new
 address cannot appear without failing a test.
 
-A race or side task uses the same brains, one per runner, and never a brain you didn't set up. The Deck's page
-loads nothing from the internet and talks only to `127.0.0.1`.
+"This computer" in that list is decided by the address, never by a provider's name: `ollama` or `local` pointed
+at another machine is shown as *not this computer*.
 
-`chode uninstall` removes the shortcuts the Windows installer made, stops live runners, asks before deleting
-`~/.chode` (your config with any keys, sessions, memory, backups), and prints the one command that removes the
-program itself.
+A race or side task uses one brain per runner: the one you are on, then the others you set up. It never adds
+the free community model on its own, and a runner never switches brains (if its brain fails, the runner
+fails). The Deck's page loads nothing from the internet and talks only to `127.0.0.1`.
+
+`chode uninstall` removes the CHODE shortcuts the Windows installer made, stops live runners, asks before
+deleting your data, and prints the command that removes the program as it was installed on this computer (pip,
+pipx, or the private environment `install.sh` makes). "Your data" means CHODE's own files in `~/.chode` (your
+config with any keys, sessions, memory, backups): if that folder holds anything else, it is left alone and named.

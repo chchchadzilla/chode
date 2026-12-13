@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/chchchadzilla/chode/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/chchchadzilla/chode?style=flat-square&color=ff3fb3&label=release"></a>
-  <img alt="tests" src="https://img.shields.io/badge/tests-189%20passing%20offline-3dff8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-230%20passing%20offline-3dff8f?style=flat-square">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2ee6ff?style=flat-square"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-2ee6ff?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-1%20(requests)-2ee6ff?style=flat-square">
@@ -73,7 +73,7 @@ git clone https://github.com/chchchadzilla/chode.git && cd chode
 chode-start.bat          # windows
 ```
 
-> **"It says `chode` is not recognized."** Open a new terminal window. Still no? `python -m chode` (or `python3 -m chode`) is the same thing with a longer name.
+> **"It says `chode` is not recognized."** Open a new terminal window. Still no? The installer's last lines name the exact command that works on your computer: `python -m chode` on Windows, `python3 -m chode` or `~/.local/bin/chode` on macOS and Linux.
 
 ### 2. Run it
 
@@ -113,11 +113,11 @@ One brain's first try isn't always the best one. So ask several at once.
 chode race "add a dark mode toggle to the settings page" --check "npm test"
 ```
 
-- **One task, several brains.** Your Claude, ChatGPT or Gemini subscription, an API key, a local model: whichever you have set up. `--with claude,codex` picks them; with only one brain you get two runners that are told to take different approaches. A race never sends your project to a brain you didn't set up.
+- **One task, several brains.** Your Claude, ChatGPT or Gemini subscription, an API key, a local model: whichever you have set up. `--with claude,codex` picks them; with only one brain you get two runners that are told to take different approaches. A race uses the brain you are on, then the others you set up; it never adds another one on its own, and a runner never switches brains.
 - **Each runner works in its own private copy** of the project, made from a snapshot of the folder exactly as it is: uncommitted and untracked files included. Your files, your git index, your branches and your stash are not touched. A plain folder works too; it gets no `.git`.
 - **You see exactly where each one is**: *Needs you* (it wants to run a command: yes or no?), *Working*, *Done*, *Failed*, *Stopped*, *Stale*. Six words, the same in the terminal and in the browser.
 - **`--check "<command>"`** runs your tests in every runner's copy, so "which one works" is a fact on the board.
-- **Keep the best.** `keep` brings that runner's changes into your project. If you edited the same lines in the meantime, nothing is written. `/runs undo` puts your files back. Runners you don't keep are parked as patch files for 14 days, not deleted.
+- **Keep the best.** `keep` brings that runner's changes into your project. If you edited the same lines in the meantime, nothing is written. `/runs undo` puts your files back. What the other runners changed is parked as patch files for 14 days before it is deleted.
 
 `chode side "<task>"` sends one runner off in the background while you keep working. `chode runs` shows what is running and what is waiting for you.
 

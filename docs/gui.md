@@ -19,7 +19,7 @@ loaded from the internet: a Content-Security-Policy header enforces that.
   Click one to resume it.
 - **This session.** Your messages, the answer as it streams, tool work folded behind "Worked · 3 steps",
   permission cards with the diff, errors that stay on screen with a Copy button until you dismiss them. A
-  permission card waits for you; it is never denied on a timer.
+  permission card waits for you: for a whole day, after which it counts as a no.
 - **The wall.** Open a run to see all its runners side by side: state, time, files changed, the check result,
   and what it wants if it needs you, with **Allow** and **Deny** right on the card.
 - **A runner.** Its whole transcript, live. The message box now talks to that runner ("Tell").
@@ -28,8 +28,9 @@ loaded from the internet: a Content-Security-Policy header enforces that.
   after the file has moved on. **Keep**, **Drop** and **Stop** are here too.
 - **Composer.** **Send** talks to this session. **Race** gives the same text to several brains
   ([fleet.md](fleet.md)); **Side** sends one runner off in the background. **Stop** ends this session's turn
-  within about half a second, even in the middle of a command. Drop a file on the box, or use the paperclip,
-  to attach it.
+  within about half a second while the model is thinking or writing, while a command runs, and during a web
+  fetch. A call to a tool server you added (MCP) finishes that one call first. Drop a file on the box, or use
+  the paperclip, to attach it.
 
 | key | does |
 |---|---|
@@ -48,11 +49,19 @@ and with a keyboard alone.
 
 ## Security
 
-- Bound to `127.0.0.1`. Every route carries a random per-launch token; without it the server answers 404.
-- The page sends `Referrer-Policy: no-referrer`, so the token never rides along when you click a link.
+- Bound to `127.0.0.1`. Every route carries a random per-launch key; without it the server answers 404. The
+  bare address (`http://127.0.0.1:7331/`) does not lead to the keyed one, so another program on your computer
+  can't get the key by asking: open the Deck with the link CHODE printed.
+- A request is refused unless it names the Deck's own address and comes from the Deck's own page. That stops a
+  web page on another site from reaching it, including one that points its own name at your computer.
+- The page sends `Referrer-Policy: no-referrer`, so the key never rides along when you click a link.
+- Commands that ask questions you answer by typing (`/plans`, `/login`, `/import`) say so and send you to the
+  terminal instead of waiting for a keyboard the page doesn't have.
 - Settings the page can change are a short allow-list (mode, appearance, how many runners, the check command,
   notifications). It cannot read or set API keys.
 - Attached files are saved under `./.chode/uploads/` with their names flattened; 8 MB at most.
+- Resuming a past session saves the one you were in to its own file first; from then on the resumed one is
+  the one that is written.
 - Late joiners get the session's transcript replayed from memory. Nothing is stored by the page itself except
   your light/dark choice.
 
