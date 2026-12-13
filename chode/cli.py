@@ -12,7 +12,8 @@ from .ui import bold, collision_intro, dim, red, set_theme, static_banner, yesno
 
 COMMANDS = ("chat", "menu", "setup", "doctor", "health", "import", "migrate", "plans", "ride", "order", "backup",
             "index", "search", "banner", "ship", "release", "gui", "mcp-serve", "skills", "memory", "ledger",
-            "conscience", "about", "version", "fix", "lifeline", "sampling", "tune", "why", "cans")
+            "conscience", "about", "version", "fix", "lifeline", "sampling", "tune", "why", "cans", "fleet-runner",
+            "race", "side", "runs", "privacy", "uninstall", "sessions")
 
 EPILOG = f"""commands:
   chat            talk to CHODE (default when piping or with -p)
@@ -23,6 +24,11 @@ EPILOG = f"""commands:
   sampling        view/edit temperature · top_p · top_k globally, per provider or per model (`chode sampling edit`)
   plans           detect Claude/Codex/Gemini CLIs and ride your subscription
   ride <cli>      open claude|codex|gemini with CHODE's tools + memory mounted
+  race "<task>"   one task, several brains at once, each in its own private copy of the project; keep the best
+                  (-n 3 · --with claude,codex,pollinations · --check "pytest -q" · --json)
+  side "<task>"   the same for one runner, in the background, while you keep working
+  runs            what is running or waiting for you: runs · runs board · runs diff 2 · runs keep 2 · runs drop all ·
+                  runs tell 2 "<more>" · runs stop · runs undo · runs clean · runs trash
   order [fix]     audit this repo's ORDER; `fix` scaffolds + has the model write README/ABOUT/tests
   backup [list|restore N]   snapshot the project to ~/.chode/backups
   index · search <q>        build / query the local codebase index
@@ -34,6 +40,9 @@ EPILOG = f"""commands:
   fix             the connection doctor: finds a model that answers and fixes the config for you
   why             test the model connection; if it fails, the full walkthrough of what to do
   cans            your stack of tuna cans (ship = 1, release = a six-pack)
+  sessions [words]   this project's saved sessions; with words, the ones that mention them (said, or done by a tool)
+  privacy         every address CHODE can contact with your config, and what it keeps on this computer
+  uninstall       remove CHODE: shortcuts, and (only if you say so) ~/.chode; prints the last command to paste
   lifeline        show what CHODE can fall back to on this machine (keys · local servers · free)
   skills [add|remove] · memory [export|clear] · ledger · conscience · doctor · health
 
@@ -97,6 +106,7 @@ def run_memory_cli(cfg, argv):
 
 PASSTHROUGH = ("ride", "mcp-serve")
 _VALUE_FLAGS = ("-p", "--print", "--provider", "--model", "--mode", "--cwd", "--port")
+FLEET_COMMANDS = ("race", "side", "runs")
 
 
 def _passthrough_at(raw):
@@ -108,7 +118,7 @@ def _passthrough_at(raw):
             continue                      # the value of a flag (`chode -p ride` is a prompt, not the command)
         if tok.startswith("-"):
             continue
-        return i if tok in PASSTHROUGH else None   # the first bare word is the command
+        return i if tok in PASSTHROUGH + FLEET_COMMANDS else None   # the first bare word is the command
     return None
 
 
@@ -188,6 +198,28 @@ def main(argv=None):
             return default
         serve(mode=flag("--mode", cfg["mode"]), host=flag("--host"), ask_on_tty="--ask-on-tty" in args.cmd_args)
         return
+
+    if cmd == "fleet-runner":               # internal: one runner of a race or a side task (see fleet.py)
+        from .fleet import runner_main
+        if len(args.cmd_args) < 2:
+            print(red("usage: chode fleet-runner <run folder> <n>   (started by `chode race` / `chode side`)"))
+            sys.exit(2)
+        sys.exit(runner_main(args.cmd_args[0], args.cmd_args[1]))
+
+    if cmd in FLEET_COMMANDS:               # their own flags (-n, --with, --check, --mode …) arrive untouched
+        from . import board, state
+        from .ui import TerminalUI
+        state.set_app(state.App(cfg, ui=TerminalUI()))
+        rest = list(args.cmd_args)
+        if cmd == "runs":
+            board.cmd_runs(cfg, rest)
+            return
+        if "--mode" not in rest and (args.mode or args.yolo):
+            rest += ["--mode", cfg["mode"]]
+        from . import lifeline
+        lifeline.ensure_usable(cfg, notify=lambda m, lvl="warn": print(dim("  🪢 " + m)))
+        run = board.cmd_race(cfg, rest, kind=cmd)
+        sys.exit(0 if run else 1)
 
     if cmd == "chat":
         from .repl import start_chat
@@ -342,6 +374,27 @@ def main(argv=None):
     elif cmd == "cans":
         from . import cans
         print(cans.shelf())
+    elif cmd == "privacy":
+        from .privacy import report
+        print(report(cfg))
+    elif cmd == "uninstall":
+        from .privacy import uninstall
+        uninstall(cfg, args.cmd_args)
+    elif cmd == "sessions":
+        import time
+        from .session import search_sessions
+        q = " ".join(a for a in args.cmd_args if not a.startswith("--"))
+        found = search_sessions(q, limit=30)
+        if "--json" in args.cmd_args:
+            import json
+            print(json.dumps(found))
+        elif not found:
+            print(dim(f"  no saved session here mentions \"{q}\"" if q else "  no saved sessions for this folder yet"))
+        else:
+            for s in found:
+                print(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(s['ts']))}  ({s['messages']} msgs)  {s['title'][:70]}"
+                      + (dim(f"\n       …{s['snippet']}…") if s["snippet"] else ""))
+            print(dim("\n  open one: chode, then /resume " + (q or "<words>")))
     elif cmd == "lifeline":
         from . import lifeline
         print(bold("\n  🪢 lifeline — what can answer on this machine\n"))

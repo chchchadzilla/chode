@@ -5,9 +5,9 @@ from pathlib import Path
 
 from . import conscience
 from .config import save_config
-from .security import (command_denied, command_matches_prefix, dangerous_command, path_inside_cwd,
+from .security import (command_denied, command_matches_prefix, control_file, dangerous_command, path_inside_cwd,
                        sensitive_path)
-from .tools import tool_def
+from .tools import shell_argv, tool_def
 from .ui import cyan, dim, green, red
 
 FILE_TOOLS = {"write_file", "edit_file"}
@@ -34,21 +34,27 @@ def render_diff(name, args, max_lines=80):
                                          fromfile=str(p), tofile=str(p), lineterm="", n=3))
         if not diff:
             return dim("  (no changes)")
-        out = []
-        for line in diff[:max_lines]:
-            if line.startswith("+") and not line.startswith("+++"):
-                out.append("  " + green(line))
-            elif line.startswith("-") and not line.startswith("---"):
-                out.append("  " + red(line))
-            elif line.startswith("@@"):
-                out.append("  " + cyan(line))
-            else:
-                out.append("  " + dim(line))
+        out = colorize_diff("\n".join(diff[:max_lines]))
         if len(diff) > max_lines:
-            out.append(dim(f"  … {len(diff)-max_lines} more diff lines"))
-        return "\n".join(out)
+            out += "\n" + dim(f"  … {len(diff)-max_lines} more diff lines")
+        return out
     except Exception:
         return ""
+
+
+def colorize_diff(text):
+    """A plain unified diff, painted for the terminal (added green, removed red, hunk headers cyan)."""
+    out = []
+    for line in text.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            out.append("  " + green(line))
+        elif line.startswith("-") and not line.startswith("---"):
+            out.append("  " + red(line))
+        elif line.startswith("@@"):
+            out.append("  " + cyan(line))
+        else:
+            out.append("  " + dim(line))
+    return "\n".join(out)
 
 
 def plain_diff(name, args, max_lines=400):
@@ -104,13 +110,15 @@ class Permissions:
                 info["outside"] = str(p)
             if sensitive_path(p):
                 info["sensitive"] = p.name
+            info["danger"] = control_file(p)        # typed "yes" in every mode, like a dangerous command
         if info["danger"] or info["outside"] or info["sensitive"]:
             return "prompt", info
         if self.mode == "yolo" or name in self.always:
             return "allow", info
         if self.mode == "edits" and name in FILE_TOOLS:
             return "allow", info
-        if name == "bash" and command_matches_prefix(cmd, self.cfg.get("bash_allow", [])):
+        if name == "bash" and command_matches_prefix(cmd, self.cfg.get("bash_allow", []),
+                                                     shell=shell_argv("", self.cfg.get("shell", "auto"))[0]):
             return "allow", info
         return "prompt", info
 

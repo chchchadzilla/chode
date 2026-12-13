@@ -36,9 +36,12 @@ HELP = """
   {h}ORDER{r}       /order   /about   /tidy   /backup [list|restore N]   /status   /diff   /git
   {h}Ship{r}        /ship [message] [--no-push]   /release vX.Y.Z   /banner [name]
   {h}Brain{r}       /index   /search <query>   /skills [add <dir|url>]   /agents   /mcp [reload]   /hooks   /plans
-  {h}Session{r}     /undo   /resume   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
+  {h}Session{r}     /undo   /resume [words to find]   /compact   /clear   /export [file]   /cost   /config [key value]   /permissions
   {h}Apps{r}        /gui   /ride claude|codex|gemini   /import [path…] [--drives]   /doctor   /theme [color]   /intro   /help   /exit
   {h}Lifeline{r}    /fix (repair the model connection)   /why (what went wrong, in full)   /login [claude|codex|gemini]   /lifeline   /provider keep
+  {h}Trust{r}       /privacy (every address CHODE can contact, and what it keeps)   /permissions   /ledger
+  {h}Fleet{r}       /race <task> (several brains, each in a private copy; keep the best)   /side <task> (one, in the background)
+              /runs · /runs board · /runs diff 2 · /runs keep 2 · /runs drop all · /runs tell 2 <more> · /runs stop · /runs undo
   {h}Cans{r}        /cans (your stack: /ship = 1 can, /release = a six-pack)
 """
 
@@ -244,20 +247,32 @@ def handle_slash(cmd, ctx):
             conscience.log("undo", detail=msg[:200])
         print(dim(msg) if msg else dim("nothing to undo"))
 
-    elif name == "resume":
-        sessions = SessionStore.list_sessions()
-        if not sessions:
-            print(dim("no saved sessions for this directory"))
+    elif name in ("resume", "sessions"):
+        # `/resume` lists the newest; `/resume login test` (or /sessions …) finds the one that mentions those words,
+        # in what was said or in what the tools did
+        from .session import search_sessions
+        found = search_sessions(rest_raw, limit=10)
+        if not found:
+            print(dim(f"no saved session here mentions \"{rest_raw.strip()}\"" if rest_raw.strip() else "no saved sessions for this directory"))
         else:
-            for i, s in enumerate(sessions[:10], 1):
-                print(f"  {i}. {session_summary(s)}")
+            for i, s in enumerate(found, 1):
+                when = time.strftime("%Y-%m-%d %H:%M", time.localtime(s["ts"]))
+                print(f"  {i}. {when}  ({s['messages']} msgs)  {s['title'][:70]}" + (dim(f"\n       …{s['snippet']}…") if s["snippet"] else ""))
             try:
                 choice = input(dim("  resume which? (number, empty to cancel) › ")).strip()
-                if choice.isdigit() and 1 <= int(choice) <= len(sessions[:10]):
-                    history.clear()
-                    history.extend(SessionStore.load(sessions[int(choice) - 1]))
-                    client.reset_conversation()
-                    print(green(f"resumed session with {len(history)} messages"))
+                if choice.isdigit() and 1 <= int(choice) <= len(found):
+                    picked = found[int(choice) - 1]["path"]
+                    loaded = SessionStore.load(picked)
+                    if not loaded:
+                        print(red("that session could not be read; you are still in the one you had"))
+                    else:
+                        left = len(history)
+                        ctx.store.switch_to(picked, list(history), model=client.model, provider=client.provider)
+                        history.clear()
+                        history.extend(loaded)
+                        client.reset_conversation()
+                        print(green(f"resumed session with {len(history)} messages") +
+                              (dim("  (the one you were in is saved: /resume lists it)") if left else ""))
             except (EOFError, KeyboardInterrupt):
                 pass
 
@@ -534,6 +549,30 @@ def handle_slash(cmd, ctx):
         if not ctx.custom_cmds:
             print(dim("  no custom commands. Drop markdown files in ~/.chode/commands/<name>.md ($ARGUMENTS is replaced)."))
 
+    elif name in ("race", "side"):
+        from . import board
+        if not rest_raw.strip():
+            print(dim(f"  /{name} <task>   " + ("several brains try the same task at once, each in its own private copy; you keep the best"
+                                                 if name == "race" else "one runner does it in the background while you keep working") +
+                      f"\n  options go first: /{name} -n 3 --with claude,codex,pollinations --check \"pytest -q\" <task>"))
+            return True, None
+        task, opt = board.split_task(rest_raw)
+        live = dict(cfg, provider=client.provider, model=client.model)       # what this session is using right now
+        argv = [task] + [x for k, v in opt.items() for x in ([f"--{k.replace('_', '-')}"] if v is True else [("-n" if k == "n" else f"--{k}"), str(v)])]
+        run = board.cmd_race(live, argv, kind=name, interactive=getattr(ui, "name", "") != "web")
+        if run is not None:
+            ctx.fleet_runs = getattr(ctx, "fleet_runs", []) + [run.id]
+            if name == "race" and not run.active() and hasattr(ctx, "_fleet_seen"):
+                ctx._fleet_seen.add((run.id, "end"))      # they just watched it finish: no second announcement
+
+    elif name in ("runs", "board"):
+        from . import board
+        board.cmd_runs(cfg, (["board"] if name == "board" else []) + rest)
+
+    elif name == "privacy":
+        from .privacy import report
+        print(report(dict(cfg, provider=client.provider)))
+
     elif name in ctx.custom_cmds:
         return True, ctx.custom_cmds[name]["template"].replace("$ARGUMENTS", rest_raw)
 
@@ -560,4 +599,5 @@ SLASH_NAMES = ["/help", "/mode", "/model", "/models", "/provider", "/skills", "/
                "/config", "/permissions", "/cost", "/clear", "/compact", "/init", "/memory", "/remember", "/memories",
                "/forget", "/conscience", "/ledger", "/status", "/order", "/about", "/tidy", "/backup", "/ship", "/release",
                "/banner", "/index", "/search", "/import", "/plans", "/ride", "/gui", "/doctor", "/diff", "/git", "/theme",
-               "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/exit"]
+               "/intro", "/export", "/commands", "/fix", "/login", "/lifeline", "/sampling", "/why", "/cans", "/race", "/side",
+               "/runs", "/board", "/sessions", "/privacy", "/exit"]

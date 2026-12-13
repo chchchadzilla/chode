@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import requests
@@ -380,10 +381,20 @@ def run_shell(command, timeout):
     kw = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if IS_WIN else {"start_new_session": True}
     proc = subprocess.Popen(argv, shell=via_shell, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", cwd=os.getcwd(), **kw)
+    from .state import check_cancel
+    deadline = time.time() + timeout
     try:
-        out, err = proc.communicate(timeout=timeout)
-        return ShellResult(out, err, proc.returncode)
-    except subprocess.TimeoutExpired:
+        while True:
+            try:                                # short slices, so a stop request is noticed while it runs
+                out, err = proc.communicate(timeout=max(0.05, min(0.5, deadline - time.time())))
+                if not IS_WIN and os.environ.get("CHODE_FLEET_RUNNER"):
+                    from . import fleet
+                    fleet.note_leftovers(proc.pid)      # e.g. `npm run dev > /dev/null &`: ended when the runner ends
+                return ShellResult(out, err, proc.returncode)
+            except subprocess.TimeoutExpired:
+                if time.time() >= deadline:
+                    break
+                check_cancel()
         _kill_tree(proc)
         try:
             out, err = proc.communicate(timeout=5)
@@ -505,8 +516,10 @@ def tool_web_fetch(args):
     if why:
         return f"Error: refused to fetch {url}: {why}"
     try:
-        r = requests.get(url, timeout=25, headers={"User-Agent": f"chode/{VERSION} (+https://github.com/chchchadzilla/chode)"},
-                         allow_redirects=True)
+        from . import state as _state
+        r = _state.interruptible(lambda: requests.get(
+            url, timeout=25, headers={"User-Agent": f"chode/{VERSION} (+https://github.com/chchchadzilla/chode)"},
+            allow_redirects=True))
     except Exception as e:
         return f"Error fetching {url}: {e}"
     ctype = r.headers.get("Content-Type", "")

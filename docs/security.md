@@ -53,3 +53,27 @@ for `/undo`. Backups are tarballs of the project only. Restores never overwrite 
 
 Sandbox the shell (use `plan`/`ask`, a container, or hooks for that), guarantee redaction of
 every secret format, or vet MCP servers you add.
+
+## What CHODE talks to
+
+Nothing phones home: there is no telemetry, no crash reporting, no update check and no account.
+
+`chode privacy` (or `/privacy`) prints, for your settings on this computer: the brain you chose and where its
+traffic goes, what the lifeline may fall back to and in which order, the tool servers you added, and what is
+contacted only when you use a feature (`web_fetch`, `/ship`, image generation, `skills add`). It is worked out
+from the live config, and `tests/test_board.py` holds every host name in the source to an allow-list, so a new
+address cannot appear without failing a test.
+
+"This computer" in that list is decided by the address, never by a provider's name: `ollama` or `local` pointed
+at another machine is shown as *not this computer*. If a model on your computer stops answering and the
+lifeline moves the session to a brain that is not on it, the notice says so; `/config fallbacks false` forbids
+the move.
+
+A race or side task uses one brain per runner: the one you are on, then the others you set up. It never adds
+the free community model on its own, and a runner never switches brains (if its brain fails, the runner
+fails). The Deck's page loads nothing from the internet and talks only to `127.0.0.1`.
+
+`chode uninstall` removes the CHODE shortcuts the Windows installer made, stops live runners, asks before
+deleting your data, and prints the command that removes the program as it was installed on this computer (pip,
+pipx, or the private environment `install.sh` makes). "Your data" means CHODE's own files in `~/.chode` (your
+config with any keys, sessions, memory, backups): if that folder holds anything else, it is left alone and named.

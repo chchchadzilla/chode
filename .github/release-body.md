@@ -1,35 +1,48 @@
-**CHODE 2.0.0 — thiccer, shorter, more tuna cans.** 🥫
+**CHODE 2.0.1: Race.** 🥫
 
-> The Plan Bridge was rebuilt after "it's giving errors when trying to ride claude", and checked against the real, current `claude`, `codex` and `gemini` CLIs. Your subscription now drives CHODE's tools **from any folder**, with CHODE's own permission prompts and `/undo`.
+> One task, several brains at once, each in its own private copy of your project. You see who needs you, what each one changed and whether your check passed. You keep the best. Keep can be undone.
 
 ## Install / update
 
 ```bash
+irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex         # windows (gets Python for you if it is missing)
 curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh   # mac / linux
-irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex         # windows
 pipx install git+https://github.com/chchchadzilla/chode                                 # anywhere (or the wheel below)
 ```
 Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-start`.
 
-## Thiccer
+## New
 
-- 🔧 **`ride` and plan providers work from any folder.** They only worked when you were standing in the CHODE checkout ("No module named chode" everywhere else).
-- 🔗 **The link.** A plan model's tool calls run in the CHODE session you're looking at: CHODE's own permission prompt with the diff, `/undo`, skills, todos, your MCP servers, the ledger. Same as an API key.
-- 📥 **Prompt on stdin.** Nothing you type meets a shell, a quoting rule or Windows' 32,767-character limit.
-- 🧭 **Current CLIs.** Codex dropped `--full-auto`; Gemini only takes MCP servers from settings files. Both fixed.
-- 🚫 **Errors are errors.** A usage limit, unknown model or signed-out CLI is never shown as the model's answer.
-- 🔒 **`ride codex|gemini` no longer writes your private notes into the project.**
-- 🩺 **`chode doctor` proves the chain:** CLI found → runs → signed in → tool server starts.
-- 💾 **Config saves only what you changed**, so fixed command templates actually reach you.
-- 🪟 **Windows, properly.** The shell tool uses Git Bash when you have Git (else PowerShell with the settings that make npm work), returns when a command leaves a server running, and never waits on a hidden prompt. Edits keep a file's line endings. `@src\main.py` works. `install.ps1` no longer needs git or claims success on failure.
-- 🛡️ **Allowlist hardened.** `git status & del notes.txt`, a second command on a new line, `echo x > file` and `$(…)` no longer ride through on an allowlisted first word.
+- 🏁 **`chode race "<task>"`** gives one task to several brains: your Claude, ChatGPT or Gemini subscription, an API key, a local model. `--with claude,codex` picks them, `--check "pytest -q"` runs your tests in every runner's copy. It uses the brain you are on, then the others you set up, and a runner never switches brains.
+- 🧳 **`chode side "<task>"`** sends one runner off in the background while you keep working. **`chode runs`** shows them all: keep, undo, diff, tell, stop, drop.
+- 🧱 **A private copy per runner.** Made from a snapshot of the folder as it is, uncommitted files included, without touching your index, branches or stash. Each copy is its own repository: its stash and branches are its own and it has nowhere to push. A plain folder works too and gets no `.git`.
+- ↩️ **Keep is all or nothing and can be undone.** If you edited the same lines in the meantime, nothing is written. Dropped work is parked for 14 days before it is deleted.
+- 🚦 **Six words, always exact:** Needs you, Working, Done, Failed, Stopped, Stale. No hidden runners: leaving with runners still working asks what to do with them.
+- 🖥️ **The Deck** is now the wall of runners: Allow and Deny on the card, a runner's changes as a diff you can leave notes on (each note goes back with the code it points at), stop, history search, a phone layout. One page, nothing loaded from the internet.
+- 🔒 **`chode privacy`** lists every address CHODE can contact with your settings. **`chode uninstall`** removes it and asks before touching your data.
 
-## Shorter
+## Less friction
 
-- ✂️ A connection failure is **four lines**. `/why` (or `chode why`) has the full walkthrough.
-- ⌨️ **Hints you can type.** Started from a checkout, `chode setup` in a hint becomes `.\chode-start setup`.
+- 🪟 **Windows is one paste.** The installer gets Python when there is none, and leaves a CHODE icon on the Desktop and in the Start menu.
+- 🐧 **`install.sh` no longer needs git**, and handles a locked system Python (Debian, Ubuntu, Homebrew) by itself.
+- 🌐 **A new landing page** (`site/index.html`): one request, 23 KB, a real transcript, what each brain costs.
 
-## More tuna cans
+## Fixed before it shipped
 
-- 🥫 The ORDER score reads in cans. `/ship` stacks one, `/release` a six-pack. `/cans` shows the shelf.
-137 offline tests, including a fake vendor CLI that drives the bridge end to end. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+Reviewers were set on this version with one job: break it. The first round found 30 problems, each with a script that reproduces it; a second round, set on the fixes, found 12 more. All 42 are fixed, none of the scripts reproduces any longer, and 54 new tests hold the fixes in place. The ones that mattered most:
+
+- A runner's work could be read as "no changes" and cleared away: when `.chode/` was in `.gitignore`, and when the work was in files your ignore rules hide (an edited `.env`). Now a copy that holds any work, or that can't be read or parked, is never removed.
+- `git diff --output=<file>` and `git log --output=<file>` were on the list of commands that never ask, so a model could write any file unasked, and from there make git run a program. They ask now, in any disguise (quotes, `${IFS}`, `> $null"file"`), and CHODE no longer trusts anything a runner writes into its own copy's `.git`.
+- Keeping a runner that had turned a folder into a file (or the reverse) put files in the wrong place, and undo did not restore it. Keep and undo are now exact for those, for symlinks and for odd file names, and a keep cut off half-way can be undone.
+- Resuming a past session wrote it over the session you had just left. Both are kept now.
+- The Deck's bare address redirected to the keyed link, so any program on the computer could get the key. It no longer does, and requests from other sites are refused.
+- **Stop** in the Deck waited for the model's first word (seven seconds, measured). It takes about half a second now.
+- A runner whose brain failed could fall back to the free community model. A runner is one brain now.
+
+## Honest notes
+
+- Not tested on a real Windows machine: the new installer steps (winget, python.org, shortcuts), Windows PowerShell 5.1 itself, and what happens to runners when the terminal closes.
+- Races were run for real on a Claude subscription only, not yet on Codex or Gemini.
+- Still Orca's and not CHODE's: a phone app, bots that react to Slack, GitHub and Linear, a built-in browser, operating other apps.
+
+243 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.

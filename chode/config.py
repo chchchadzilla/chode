@@ -4,6 +4,7 @@ Config precedence (last wins):  defaults → ~/.chode/config.json → ./.chode/c
 Project files that also merge in: ./.chode/mcp.json (MCP servers) and
 ./.chode/permissions.json ({"allow": [...], "deny": [...]} bash prefixes).
 """
+import copy
 import json
 import os
 from pathlib import Path
@@ -165,6 +166,9 @@ DEFAULT_CONFIG = {
     "agents": {"subagent_model": "", "max_depth": 2},
     # ---- lifeline: never die on a connection error ----
     "plan_fallback": True,          # the auto ladder may use a subscription CLI that is installed and signed in
+    # the fleet: `chode race` / `chode side` (several runners at once, each in its own private copy of the project)
+    "fleet": {"runners": 3, "max_runners": 6, "check": "", "setup": "", "copy": [".env", ".env.local", ".chode"],
+              "notify": True},
     "fallbacks": "auto",            # "auto" = any provider with a key → local servers → keyless free; a list of
                                     # "provider" or "provider:model" strings to control the order; false = off
     "retries": 3,                   # network / 429 / 5xx retries per request (exponential backoff)
@@ -173,7 +177,7 @@ DEFAULT_CONFIG = {
 }
 
 _NESTED = ("memory", "conscience", "order", "rag", "publish", "plans", "gui", "banner", "agents", "last_known_good",
-           "param_quirks", "sampling")
+           "param_quirks", "sampling", "fleet")
 
 
 # Plan command templates shipped as defaults by 1.0.x (whitespace-normalized).
@@ -298,9 +302,41 @@ def normalize_model(provider, name):
     return n if provider == "openrouter" else low
 
 
+_runner_start = None        # inside a fleet runner: its settings as they were when it started (see mark_runner)
+
+
+def mark_runner(cfg):
+    """A fleet runner works on doctored settings (one fixed brain, no fallbacks, no backups, no auto-commit). From
+    this call on, saving writes only what changed AFTER it — an "always allow" the human answered — on top of
+    what is on disk, so a runner's private switches never become the user's settings."""
+    global _runner_start
+    _runner_start = copy.deepcopy({k: v for k, v in cfg.items() if not k.startswith("_")})
+
+
+def _runner_delta(dst, before, after):
+    for k, v in after.items():
+        if k.startswith("_"):
+            continue
+        b = before.get(k)
+        if isinstance(v, dict) and isinstance(b, dict):
+            if not isinstance(dst.get(k), dict):
+                dst[k] = {}
+            _runner_delta(dst[k], b, v)
+        elif isinstance(v, list) and isinstance(b, list):
+            if v != b:
+                cur = dst.get(k) if isinstance(dst.get(k), list) else []
+                dst[k] = [x for x in cur if x in v or x not in b] + [x for x in v if x not in b and x not in cur]
+        elif v != b:
+            dst[k] = copy.deepcopy(v)
+
+
 def save_config(cfg):
     """Persist the user-level config: only what differs from the defaults, so a default that improves in a
     later release reaches everyone who never changed it. Project-only overlays are stripped back out."""
+    if _runner_start is not None:
+        fresh = load_config()
+        _runner_delta(fresh, _runner_start, cfg)
+        cfg = fresh
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     persisted = {k: v for k, v in cfg.items() if k in DEFAULT_CONFIG}
     if cfg.get("_fallback_from"):

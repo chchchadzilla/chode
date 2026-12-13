@@ -88,7 +88,7 @@ def run_doctor(cfg):
         warn("lifeline: nothing to fall back to", "chode lifeline · a free key takes 2 minutes · or install ollama")
 
     quiet = lambda m, d="": print(f"  {dim('·')} {m}" + (dim('  ' + d) if d else ''))   # noqa: E731
-    for tool, why in (("git", "repo context, /ship, /release, skill installs"),
+    for tool, why in (("git", "repo context, /ship, /release, skill installs, race and side"),
                       ("gh", "creates GitHub repos & releases (optional)"),
                       ("node", "many MCP servers run via npx"),
                       ("npx", "runs @modelcontextprotocol/* servers"),

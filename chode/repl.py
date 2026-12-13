@@ -42,6 +42,8 @@ class Repl:
         self.app.hooks = HookRunner(cfg, session_id=self.app.session_id)
         self.turns = 0
         self.last_error = None
+        self.fleet_runs = []          # races and side tasks started from this session
+        self._fleet_seen = set()
 
     # ---- lifecycle ----
     def boot(self, cont=False, quiet=False):
@@ -157,11 +159,20 @@ class Repl:
         self.status_line()
 
     def _repair_history(self):
-        """After an interrupt mid-tool-loop the last assistant message may have unanswered tool calls."""
-        if self.history and self.history[-1]["role"] == "assistant" and self.history[-1].get("tool_calls"):
-            for tc in self.history[-1]["tool_calls"]:
-                self.history.append({"role": "tool", "tool_call_id": tc["id"], "name": tc["name"],
-                                     "content": "(interrupted by user before this ran)"})
+        """After an interrupt mid-tool-loop the last assistant message may have unanswered tool calls — all of
+        them, or (when the stop landed between two tools) only the later ones. Every call gets an answer: a model
+        refuses a conversation in which one is missing."""
+        for i in range(len(self.history) - 1, -1, -1):
+            m = self.history[i]
+            if m["role"] == "assistant":
+                answered = {t.get("tool_call_id") for t in self.history[i + 1:] if t["role"] == "tool"}
+                for tc in m.get("tool_calls") or []:
+                    if tc["id"] not in answered:
+                        self.history.append({"role": "tool", "tool_call_id": tc["id"], "name": tc["name"],
+                                             "content": "(interrupted by user before this ran)"})
+                return
+            if m["role"] != "tool":
+                return
 
     def status_line(self):
         c = self.client
@@ -211,6 +222,63 @@ class Repl:
             a.pending_context.clear()
         return msg
 
+    # ---- the fleet: runners that work while you do ----
+    def fleet_notes(self):
+        """Between prompts: say, once each, that a runner needs you or that a run has finished."""
+        from . import fleet
+        if not fleet.FLEET_DIR.is_dir():
+            return
+        try:
+            said = False
+            for run in fleet.list_runs():
+                rows = [(n, run.state(n)) for n in run.numbers() if run.worktree(n)]
+                if not rows:
+                    continue
+                for n, st in rows:
+                    w = st.get("waiting") or {}
+                    if st["status"] == "waiting" and (run.id, n, w.get("id")) not in self._fleet_seen:
+                        self._fleet_seen.add((run.id, n, w.get("id")))
+                        self.ui.notice(f"  🔔 runner {n} of {run.id} needs you: {w.get('summary', '')[:100]}  → /runs board", "warn")
+                        said = True
+                live = any(st["status"] in fleet.LIVE or st["status"] == "queued" for _, st in rows)
+                if not live and (run.id, "end") not in self._fleet_seen:
+                    self._fleet_seen.add((run.id, "end"))
+                    kind = "side task" if run.meta.get("kind") == "side" else "race"
+                    self.ui.notice(f"  ✓ {kind} {run.id} has finished ({run.meta.get('task', '')[:60]})  → /runs board to look and keep", "info")
+                    said = True
+            if said and (self.cfg.get("fleet") or {}).get("notify", True) and sys.stdout.isatty():
+                sys.stdout.write("\a")
+                sys.stdout.flush()
+        except Exception:
+            pass
+
+    def fleet_exit(self):
+        """Leaving with runners still at work is a choice, never an accident: no hidden agents."""
+        from . import board, fleet
+        try:
+            runs = [r for r in fleet.list_runs() if r.id in self.fleet_runs and r.active()]
+        except Exception:
+            return
+        if not runs or not sys.stdin.isatty():
+            return
+        n = sum(1 for r in runs for i in r.numbers() if r.state(i)["status"] in fleet.LIVE)
+        leave = "[l]eave them working (closing this window stops them)" if os.name == "nt" else "[l]eave them working"
+        try:
+            ans = input(f"  {n} runner{'' if n == 1 else 's'} you started {'is' if n == 1 else 'are'} still working. [w]ait here · [s]top {'it' if n == 1 else 'them'} · {leave} › ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            ans = "l"
+        for r in runs:
+            if ans.startswith("s"):
+                board.run_stop(r)
+            elif ans.startswith("w"):
+                if board.watch(r, self.cfg) == "finished":
+                    board.decide(r, self.cfg)
+        if ans.startswith("s"):
+            print(dim("  stopped. What they did so far is still there: chode runs"))
+        elif not ans.startswith("w"):
+            print(dim("  left working. See them later: chode runs"))
+
     # ---- wrap-up ----
     def wrap_up(self):
         a = self.app
@@ -255,6 +323,7 @@ class Repl:
         self._setup_readline()
         try:
             while True:
+                self.fleet_notes()
                 try:
                     user = read_input().strip()
                 except (EOFError, KeyboardInterrupt):
@@ -281,6 +350,7 @@ class Repl:
                 self.run_turn(msg)
         finally:
             try:
+                self.fleet_exit()
                 self.wrap_up()
             finally:
                 self.store.save(self.history, model=self.client.model, provider=self.client.provider)

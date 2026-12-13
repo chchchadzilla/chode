@@ -1,23 +1,31 @@
-"""The Deck — CHODE's browser GUI. Zero dependencies: http.server + Server-Sent Events.
+"""The Deck — CHODE's browser GUI. Zero dependencies: http.server + Server-Sent Events + one page.
 
-Same brain as the terminal (same agent loop, permissions, memory, ORDER). The
-page is bound to 127.0.0.1 and every route carries a per-launch secret token,
-so other sites in your browser can't poke it.
+Same brain as the terminal (same agent loop, permissions, memory, ORDER), plus the fleet: every race and side
+task of this project on one wall, with their requests, diffs and review notes. The server is bound to
+127.0.0.1 and every route carries a per-launch secret token, so other sites in your browser can't poke it;
+the page itself loads nothing from the network.
 """
+import base64
+import builtins
 import contextlib
+import getpass
 import io
 import json
 import queue
+import re
 import secrets
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import VERSION, TAGLINE, state
 from .ui import TerminalUI
+
+WAIT_MAX = 24 * 3600        # a permission card waits for you; it is never quietly denied after a few minutes
+UPLOAD_MAX = 8 * 1024 * 1024
 
 
 class WebUI(TerminalUI):
@@ -31,13 +39,16 @@ class WebUI(TerminalUI):
         self.pending = {}           # id -> {"event": threading.Event, "answer": str}
         self.lock = threading.Lock()
         self.transcript = []        # rendered events for late joiners (bounded)
+        self.waiting = {}           # id -> {"kind", "summary"}: what the main session is asking the human right now
         self._text_buf = []
 
     # -- plumbing --
     def emit(self, kind, **data):
         ev = {"kind": kind, "ts": time.time(), **data}
         with self.lock:
-            if kind not in ("text_delta", "thinking"):
+            if kind == "reset":
+                self.transcript = []
+            elif kind not in ("text_delta", "thinking", "busy", "status", "view"):
                 self.transcript.append(ev)
                 self.transcript = self.transcript[-400:]
             for q in list(self.clients):
@@ -66,16 +77,23 @@ class WebUI(TerminalUI):
         p["event"].set()
         return True
 
-    def _wait(self, kind, payload, timeout=900):
+    def _wait(self, kind, payload, timeout=WAIT_MAX):
         pid = secrets.token_hex(6)
         p = {"event": threading.Event(), "answer": None}
+        summary = payload.get("question") or f"{payload.get('name', '')} {payload.get('describe', '')}"
         with self.lock:
             self.pending[pid] = p
+            self.waiting[pid] = {"kind": kind, "summary": " ".join(summary.split())[:200]}
         self.emit(kind, id=pid, **payload)
-        p["event"].wait(timeout)
+        end = time.time() + timeout
+        while not p["event"].wait(0.5) and time.time() < end:
+            if state.app() is not None and state.app().cancel.is_set():
+                break                   # "stop" while a card is open: the card is withdrawn, the turn unwinds
         with self.lock:
             self.pending.pop(pid, None)
-        self.emit("resolved", id=pid)
+            self.waiting.pop(pid, None)
+        self.emit("resolved", id=pid, answer=p["answer"])
+        state.check_cancel()
         return p["answer"]
 
     # -- UI protocol --
@@ -173,9 +191,13 @@ class Deck:
             repl.ui = self.ui
             repl.app.ui = self.ui
             repl.perms.ui = self.ui
+        self.repl.app.stoppable = True      # turns here are stopped by a flag, so waits on the network watch it
         self.inbox = queue.Queue()
         self.busy = False
         self.worker = threading.Thread(target=self._work, daemon=True)
+        self.fleet_lock = threading.Lock()
+        self._runs = {}             # run id -> fleet.Run (kept, so "what changed" is only recomputed when a runner moved)
+        self._fleet_home = None
 
     def start(self):
         if self.owned:
@@ -194,6 +216,7 @@ class Deck:
             self.repl.ui = self._old_ui
             self.repl.app.ui = self._old_ui
             self.repl.perms.ui = self._old_ui
+            self.repl.app.stoppable = False
 
     def _work(self):
         from .commands import handle_slash
@@ -201,6 +224,7 @@ class Deck:
         while True:
             kind, payload = self.inbox.get()
             self.busy = True
+            self.repl.app.cancel.clear()
             self.ui.emit("busy", on=True)
             try:
                 if kind == "message":
@@ -210,21 +234,43 @@ class Deck:
                         self.repl.run_turn(msg)
                 elif kind == "cmd":
                     self.ui.emit("user", text=payload)
-                    buf = io.StringIO()
-                    with contextlib.redirect_stdout(buf):
-                        keep, msg = handle_slash(payload, self.repl)
+                    buf, asked = io.StringIO(), []
+
+                    def no_keyboard(*_a, **_k):     # nobody is sitting at this thread's keyboard: never wait for one
+                        asked.append(1)
+                        raise EOFError("this command asks its questions in the terminal")
+                    real = builtins.input, getpass.getpass
+                    builtins.input = getpass.getpass = no_keyboard
+                    try:
+                        with contextlib.redirect_stdout(buf):
+                            keep, msg = handle_slash(payload, self.repl)
+                    except EOFError:
+                        msg = None
+                    finally:
+                        builtins.input, getpass.getpass = real
                     out = _plain(buf.getvalue())
                     if out:
                         self.ui.emit("notice", text=out, level="plain")
+                    if asked:
+                        name = payload.split()[0]
+                        self.ui.emit("notice", level="warn", text=f"{name} asks questions you answer by typing, so it "
+                                     f"lives in the terminal: run `chode {name[1:]}` there (or type {name} in a terminal session).")
                     if msg:
                         self.repl.run_turn(msg)
                         self.repl.system_ref[0] = build_system_prompt(self.repl.client, self.cfg)
+            except KeyboardInterrupt:
+                self.ui.emit("notice", text="stopped", level="warn")
             except Exception as e:
                 self.ui.emit("notice", text=f"error: {e}", level="error")
             finally:
                 self.busy = False
+                self.repl.app.cancel.clear()
                 self.ui.emit("busy", on=False)
                 self.ui.emit("status", **self.state_summary())
+
+    def live_cfg(self):
+        """The config a runner should start from: what this session is using right now."""
+        return dict(self.cfg, provider=self.repl.client.provider, model=self.repl.client.model)
 
     def state_summary(self):
         c = self.repl.client
@@ -241,10 +287,129 @@ class Deck:
                     for e in sorted(a.memory_store().all(), key=lambda x: -x.get("ts", 0))[:30]]
         except Exception:
             mems = []
+        from .commands import SLASH_NAMES
+        fcfg = self.cfg.get("fleet") or {}
+        with self.ui.lock:
+            waiting = [{"id": k, **v} for k, v in self.ui.waiting.items()]
         return {"model": c.model, "provider": c.provider, "mode": self.cfg["mode"], "cost": round(c.total_cost, 4),
                 "plan": c.api_style == "plan", "ctx": c.context_pct(), "tokens_in": c.total_in, "tokens_out": c.total_out,
-                "cwd": str(Path.cwd()), "order": order, "memories": mems, "todos": a.todos, "busy": self.busy,
-                "version": VERSION, "name": self.cfg.get("name") or "legend", "theme": self.cfg.get("theme", "magenta")}
+                "cwd": str(Path.cwd()), "project": Path.cwd().name, "order": order, "memories": mems, "todos": a.todos,
+                "busy": self.busy, "waiting": waiting, "version": VERSION, "name": self.cfg.get("name") or "legend",
+                "theme": self.cfg.get("theme", "magenta"), "slash": SLASH_NAMES + ["/" + k for k in self.repl.custom_cmds],
+                "fleet": {"runners": fcfg.get("runners", 3), "check": fcfg.get("check", ""), "notify": fcfg.get("notify", True),
+                          "max_runners": fcfg.get("max_runners", 6)}}
+
+    # ---- the fleet ----
+    def run(self, rid):
+        from . import fleet
+        with self.fleet_lock:
+            if rid in self._runs:
+                return self._runs[rid]
+        r = fleet.find_run(None, rid)
+        if r is None:
+            raise fleet.FleetError(f"there is no run {rid} in this project")
+        with self.fleet_lock:
+            return self._runs.setdefault(rid, r)
+
+    def fleet_state(self):
+        """Every run of this project that still has something to show, and the four counts for the header."""
+        from . import board, fleet
+        with self.fleet_lock:
+            if self._fleet_home is None:
+                self._fleet_home = fleet.runs_home()
+            runs = []
+            for fresh in fleet.list_runs(home=self._fleet_home):
+                run = self._runs.setdefault(fresh.id, fresh)
+                run.meta = fresh.meta
+                if run.meta.get("check"):
+                    board.start_checks(run, run.meta["check"], self.cfg)
+                rows = board.rows_of(run)
+                for r in rows:
+                    r["hidden_note"] = board.hidden_note(r) if not r["gone"] else ""
+                can_undo = (run.dir / "undo" / "manifest.json").exists()
+                if all(r["gone"] for r in rows) and not can_undo:
+                    continue
+                runs.append({"id": run.id, "kind": run.meta.get("kind", "race"), "task": run.meta.get("task", ""),
+                             "created": run.meta.get("created", 0), "kept": run.meta.get("kept"), "can_undo": can_undo,
+                             "root": str(run.base.root), "runners": rows})
+        with self.ui.lock:
+            mine = len(self.ui.waiting)
+        live = [r for run in runs for r in run["runners"] if not r["gone"]]
+        counts = {"need": mine + sum(r["status"] == "waiting" for r in live),
+                  "work": int(self.busy and not mine) + sum(r["status"] in ("queued", "starting", "working", "checking") for r in live),
+                  "done": sum(r["status"] in ("done", "stopped") for r in live),
+                  "fail": sum(r["status"] in ("failed", "lost") for r in live)}
+        return {"runs": runs, "counts": counts}
+
+    def start_run(self, task, kind="race", n=None, with_=None, check=None):
+        from . import board
+        check = (check if check is not None else (self.cfg.get("fleet") or {}).get("check")) if kind == "race" else None
+        run = board.start(self.live_cfg(), task, kind=kind, n=n, with_=with_ or None, check=check or None)
+        self.repl.fleet_runs.append(run.id)
+        self.repl._fleet_seen.add((run.id, "end"))
+        with self.fleet_lock:
+            self._runs[run.id] = run
+        for ln in board.start_notes(run, run.summaries(with_changes=False)):
+            self.ui.emit("notice", text=_plain(ln), level="warn")
+        return run
+
+    def resume(self, name):
+        """Swap the conversation for a saved one of this project and replay it on the page."""
+        from .session import SessionStore, session_dir_for_cwd
+        if not re.fullmatch(r"[\w.\-]+\.json", name or ""):
+            return False
+        path = session_dir_for_cwd() / name
+        hist = SessionStore.load(path) if path.is_file() else []
+        if not hist or self.busy:
+            return False
+        if path.resolve() != Path(self.repl.store.file).resolve():
+            # the conversation on screen goes to its own file first; from now on saves go to the resumed one's
+            self.repl.store.switch_to(path, list(self.repl.history), model=self.repl.client.model,
+                                      provider=self.repl.client.provider)
+        self.repl.history.clear()
+        self.repl.history.extend(hist)
+        self.repl.client.reset_conversation()
+        self.ui.emit("reset")
+        for m in hist:
+            text = m.get("content") if isinstance(m.get("content"), str) else ""
+            if m.get("role") == "user" and text:
+                self.ui.emit("user", text=text[:6000])
+            elif m.get("role") == "assistant":
+                for tc in m.get("tool_calls") or []:
+                    self.ui.emit("tool_start", name=tc.get("name", "?"), preview="")
+                if text:
+                    self.ui.emit("text_start")
+                    self.ui.emit("text_end", text=text)
+        self.ui.emit("notice", text=f"resumed a saved session ({len(hist)} messages). The one you were in is saved too.", level="info")
+        return True
+
+
+def _upload(body):
+    """Save a dropped file under ./.chode/uploads and hand back the @path that attaches it."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(str(body.get("name") or "file")).name)[-80:] or "file"
+    try:
+        data = base64.b64decode(body.get("data") or "", validate=True)
+    except Exception:
+        return None, "that upload wasn't readable"
+    if not data or len(data) > UPLOAD_MAX:
+        return None, f"files up to {UPLOAD_MAX // (1024 * 1024)} MB can be attached"
+    d = Path.cwd() / ".chode" / "uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    for _ in range(20):                         # two files dropped in the same second never share a name
+        dest = d / f"{time.strftime('%H%M%S')}-{secrets.token_hex(2)}-{name}"
+        try:
+            with open(dest, "xb") as fh:
+                fh.write(data)
+            return ".chode/uploads/" + dest.name, ""
+        except FileExistsError:
+            continue
+    return None, "that file could not be saved"
+
+
+SETTINGS = {"theme": lambda v: v if v in ("magenta", "cyan", "green", "yellow", "blue", "red", "white") else None,
+            "fleet.runners": lambda v: int(v) if str(v).isdigit() and 1 <= int(v) <= 6 else None,
+            "fleet.check": lambda v: str(v)[:300],
+            "fleet.notify": lambda v: bool(v) if isinstance(v, bool) else None}
 
 
 def make_handler(deck):
@@ -252,6 +417,8 @@ def make_handler(deck):
     ui = deck.ui
 
     class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, *a):
             pass
 
@@ -262,82 +429,159 @@ def make_handler(deck):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")       # the token in the address never rides along to a link
+            if ctype == "text/html":
+                self.send_header("Content-Security-Policy",
+                                 "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                 "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
 
+        def _stranger(self):
+            """Why this request is not from this computer's own browser on the Deck's own page, or None.
+            The Host must NAME this computer (127.0.0.1 or localhost, on whatever port: an SSH tunnel may map a
+            different one). That stops a web page on another site that has pointed its own name at this port
+            (DNS rebinding). A request that says which page it comes from must come from this same address."""
+            hosts = self.headers.get_all("Host") or []
+            host = hosts[0].strip().lower() if len(hosts) == 1 else ""
+            if not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?", host):
+                return "this address is not the Deck's"
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.strip().lower() != "http://" + host:
+                return "requests from other sites are refused"
+            if (self.headers.get("Sec-Fetch-Site") or "none").lower() not in ("same-origin", "none"):
+                return "requests from other sites are refused"
+            return None
+
         def _route(self):
-            path = urlparse(self.path).path
-            prefix = f"/t/{token}"
-            if path == "/":
-                return "root", ""
-            if not path.startswith(prefix):
-                return None, ""
-            return "api", path[len(prefix):] or "/"
+            if self.path.startswith("//") or "\\" in self.path:
+                return None, "", {}                 # one way to write each address, so there is one thing to check
+            u = urlparse(self.path)
+            if u.path == "/":
+                return "root", "", {}
+            parts = u.path.split("/", 3)            # "", "t", "<token>", "rest"
+            if len(parts) < 3 or parts[1] != "t" or not secrets.compare_digest(parts[2].encode(), token.encode()):
+                return None, "", {}
+            return "api", "/" + (parts[3] if len(parts) > 3 else ""), {k: v[0] for k, v in parse_qs(u.query).items()}
 
         def do_GET(self):
-            kind, sub = self._route()
+            why = self._stranger()
+            if why:
+                return self._send(403, {"error": why})
+            kind, sub, q = self._route()
             if kind == "root":
-                self.send_response(302)
-                self.send_header("Location", f"/t/{token}/")
-                self.end_headers()
-                return
+                # No redirect: the key in the link is what keeps other programs on this computer out, so it is
+                # never handed to whoever merely asks this port.
+                return self._send(404, "This is CHODE's Deck. Open it with the full link CHODE printed in the terminal: "
+                                       "the link carries the key for this session.\n", "text/plain")
             if kind is None:
                 return self._send(404, {"error": "not found"})
             if sub == "/":
+                from .deck_page import HTML
                 return self._send(200, HTML.replace("__TOKEN__", token).replace("__VERSION__", VERSION).replace("__TAGLINE__", TAGLINE), "text/html")
             if sub == "/state":
                 s = deck.state_summary()
-                s["transcript"] = ui.transcript[-200:]
+                s["transcript"] = ui.transcript[-300:]
                 return self._send(200, s)
             if sub == "/events":
-                q = ui.subscribe()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Connection", "keep-alive")
-                self.end_headers()
-                try:
-                    self.wfile.write(b": hello\n\n")
-                    self.wfile.flush()
-                    while True:
-                        try:
-                            ev = q.get(timeout=15)
-                            self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode("utf-8"))
-                        except queue.Empty:
-                            self.wfile.write(b": ping\n\n")
-                        self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    pass
-                finally:
-                    ui.unsubscribe(q)
-                return
+                return self._events()
+            try:
+                if sub == "/fleet":
+                    return self._send(200, deck.fleet_state())
+                if sub == "/fleet/events":
+                    evs, nxt = deck.run(q.get("run", "")).events(int(q.get("n", "0")), int(q.get("from", "0")))
+                    return self._send(200, {"events": evs, "next": nxt})
+                if sub == "/fleet/diff":
+                    run, n = deck.run(q.get("run", "")), int(q.get("n", "0"))
+                    return self._send(200, {"files": run.changes(n, fresh=True), "diff": run.diff(n)})
+                if sub == "/sessions":
+                    from .session import search_sessions
+                    rows = search_sessions(q.get("q", ""), limit=40)
+                    return self._send(200, {"sessions": [{k: r[k] for k in ("file", "ts", "messages", "title", "snippet", "model")} for r in rows]})
+            except Exception as e:
+                return self._send(200, {"ok": False, "error": str(e)})
             return self._send(404, {"error": "not found"})
 
+        def _events(self):
+            q = ui.subscribe()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            try:
+                self.wfile.write(b": hello\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        ev = q.get(timeout=15)
+                        self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode("utf-8"))
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                ui.unsubscribe(q)
+
         def do_POST(self):
-            kind, sub = self._route()
-            if kind != "api":
-                return self._send(404, {"error": "not found"})
-            n = int(self.headers.get("Content-Length") or 0)
+            why = self._stranger()
+            kind, sub, _q = self._route()
+            if why or kind != "api":
+                self.close_connection = True     # the body is not read
+                return self._send(403 if why else 404, {"error": why or "not found"})
+            if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+                self.close_connection = True     # the page always sends JSON; a form on another site cannot
+                return self._send(415, {"error": "send JSON"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                self.close_connection = True
+                return self._send(400, {"error": "bad length"})
+            if n > UPLOAD_MAX * 2:
+                self.close_connection = True     # the body is not read: nothing left on this connection may be parsed
+                return self._send(413, {"error": "too large"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
+                assert isinstance(body, dict)
             except Exception:
                 return self._send(400, {"error": "bad json"})
+            try:
+                return self._send(200, self._post(sub, body))
+            except Exception as e:           # a FleetError carries a sentence written for the user
+                return self._send(200, {"ok": False, "error": str(e)})
+
+        def _post(self, sub, body):
+            from . import board
             if sub == "/send":
                 text = (body.get("message") or "").strip()
                 if not text:
-                    return self._send(400, {"error": "empty"})
-                if text.startswith("/"):
-                    blocked = ("/gui", "/ride", "/import", "/resume", "/intro", "/exit", "/quit")
-                    if text.split()[0] in blocked:
-                        ui.emit("notice", text=f"{text.split()[0]} is terminal-only — use the terminal for that one", level="warn")
-                        return self._send(200, {"ok": True})
-                    deck.inbox.put(("cmd", text))
-                else:
-                    deck.inbox.put(("message", text))
-                return self._send(200, {"ok": True})
+                    return {"ok": False, "error": "empty"}
+                first = text.split()[0].lower() if text.startswith("/") else ""
+                if first in ("/race", "/side"):
+                    task, opt = board.split_task(text[len(first):])
+                    run = deck.start_run(task, kind=first[1:], n=int(opt["n"]) if str(opt.get("n", "")).isdigit() else None,
+                                         with_=opt.get("with"), check=opt.get("check"))
+                    return {"ok": True, "run": run.id}
+                if first in ("/runs", "/board"):
+                    ui.emit("view", view="wall")
+                    return {"ok": True}
+                if first in ("/gui", "/ride", "/import", "/intro", "/exit", "/quit", "/resume", "/sessions", "/login"):
+                    where = "the History list on the left" if first in ("/resume", "/sessions") else "the terminal"
+                    ui.emit("notice", text=f"{first} lives in {where}", level="warn")
+                    return {"ok": True}
+                deck.inbox.put(("cmd" if first else "message", text))
+                return {"ok": True}
             if sub == "/answer":
-                ok = ui.answer(body.get("id", ""), str(body.get("answer", "")))
-                return self._send(200, {"ok": ok})
+                return {"ok": ui.answer(body.get("id", ""), str(body.get("answer", "")))}
+            if sub == "/stop":
+                if deck.busy:
+                    deck.repl.app.cancel.set()
+                return {"ok": deck.busy}
             if sub == "/mode":
                 from .config import MODES, save_config
                 m = body.get("mode")
@@ -347,16 +591,56 @@ def make_handler(deck):
                     from .agent import build_system_prompt
                     deck.repl.system_ref[0] = build_system_prompt(deck.repl.client, deck.cfg)
                 ui.emit("status", **deck.state_summary())
-                return self._send(200, {"ok": True})
+                return {"ok": m in MODES}
+            if sub == "/config":
+                key, check = body.get("key"), SETTINGS.get(body.get("key"))
+                val = check(body.get("value")) if check else None
+                if val is None:
+                    return {"ok": False, "error": "that setting can't be changed from here"}
+                from .config import save_config, set_config_path
+                node = deck.cfg
+                for part in key.split(".")[:-1]:
+                    node = node.setdefault(part, {})
+                node[key.split(".")[-1]] = val
+                save_config(deck.cfg)
+                ui.emit("status", **deck.state_summary())
+                return {"ok": True}
             if sub == "/undo":
                 msg = deck.repl.app.checkpoints.undo()
                 ui.emit("notice", text=msg or "nothing to undo", level="dim")
-                return self._send(200, {"ok": True})
+                return {"ok": True}
             if sub == "/forget":
                 deck.repl.app.memory_store().forget(body.get("id", ""))
                 ui.emit("status", **deck.state_summary())
-                return self._send(200, {"ok": True})
-            return self._send(404, {"error": "not found"})
+                return {"ok": True}
+            if sub == "/resume":
+                return {"ok": deck.resume(body.get("file", ""))}
+            if sub == "/upload":
+                path, err = _upload(body)
+                return {"ok": bool(path), "path": path, "error": err}
+            if sub == "/fleet/start":
+                run = deck.start_run(str(body.get("task") or ""), kind="side" if body.get("kind") == "side" else "race",
+                                     n=int(body["n"]) if str(body.get("n", "")).isdigit() else None,
+                                     with_=body.get("with") or None, check=body.get("check"))
+                return {"ok": True, "run": run.id}
+            if sub.startswith("/fleet/"):
+                run = deck.run(str(body.get("run") or ""))
+                n = int(body["n"]) if str(body.get("n", "")).isdigit() else None
+                act = sub[len("/fleet/"):]
+                if act == "answer":
+                    return {"ok": run.answer(n, str(body.get("id") or ""), str(body.get("answer") or ""))}
+                if act == "keep":
+                    text = _plain("\n".join(board.keep(run, n)))
+                    return {"ok": run.meta.get("kept") == n, "text": text}
+                if act == "drop":
+                    return {"ok": True, "text": _plain("\n".join(board.drop(run, n if n else "all", force=bool(body.get("force")))))}
+                if act == "undo":
+                    return {"ok": True, "text": _plain("\n".join(board.undo(run)))}
+                if act == "stop":
+                    return {"ok": True, "stopped": board.run_stop(run, n)}
+                if act == "tell":
+                    return {"ok": bool(run.tell(n, str(body.get("text") or "").strip() or "continue"))}
+            return {"ok": False, "error": "not found"}
 
     return H
 
@@ -389,111 +673,6 @@ def serve(cfg, repl=None):
     except KeyboardInterrupt:
         pass
     finally:
-        httpd.shutdown() if False else None
         httpd.server_close()
         deck.stop()
         print("  deck closed")
-
-
-HTML = r"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CHODE · the Deck</title>
-<style>
-:root{--bg:#0b0b10;--panel:#121219;--panel2:#17171f;--line:#23232e;--text:#e8e8f0;--muted:#8d8da3;--m:#ff3fb3;--c:#2ee6ff;--ok:#3dff8f;--warn:#ffd23f;--bad:#ff4d4d;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:grid;grid-template-rows:52px 1fr auto;grid-template-columns:1fr 300px;grid-template-areas:"top top" "chat side" "composer side"}
-header{grid-area:top;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--panel)}
-.brand{font-weight:900;font-size:20px;letter-spacing:1px;font-family:var(--sans)}.brand b{color:var(--m)}.brand i{color:var(--c);font-style:normal}
-.brand small{color:var(--muted);font-weight:400;font-size:11px;margin-left:8px;letter-spacing:0}
-.pill{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--muted);background:var(--panel2);display:flex;align-items:center;gap:6px}
-.pill select{background:transparent;color:var(--text);border:0;font-size:12px;outline:0}
-.spacer{flex:1}.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}.dot.on{background:var(--ok);box-shadow:0 0 10px var(--ok)}
-#chat{grid-area:chat;overflow-y:auto;padding:22px 26px;scroll-behavior:smooth}
-#side{grid-area:side;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:16px;font-size:13px}
-#composer{grid-area:composer;border-top:1px solid var(--line);background:var(--panel);padding:12px 18px;display:flex;gap:10px;align-items:flex-end}
-textarea{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;padding:12px 14px;resize:none;min-height:48px;max-height:200px;outline:0}
-textarea:focus{border-color:var(--c)}button{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 14px;cursor:pointer;font:inherit}
-button:hover{border-color:var(--c)}button.primary{background:linear-gradient(90deg,var(--m),var(--c));color:#0b0b10;border:0;font-weight:700}
-.msg{max-width:860px;margin:0 0 18px}.msg.user{margin-left:auto;max-width:720px}.msg.user .b{background:var(--panel2);border:1px solid var(--line);border-radius:14px 14px 4px 14px;padding:10px 14px;white-space:pre-wrap}
-.msg.bot .b{line-height:1.55}.msg .who{font-size:11px;color:var(--muted);margin-bottom:4px;letter-spacing:.5px;text-transform:uppercase}
-.b h1,.b h2,.b h3{margin:10px 0 6px;font-size:15px}.b p{margin:6px 0}.b code{background:#1b1b25;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-family:var(--mono);font-size:12.5px}
-.b pre{background:#0e0e14;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5}.b pre code{background:none;border:0;padding:0}
-.b ul,.b ol{margin:6px 0;padding-left:22px}.b a{color:var(--c)}
-.tool{font-family:var(--mono);font-size:12px;color:var(--muted);margin:4px 0 4px 2px;border-left:2px solid var(--line);padding-left:10px}
-.tool .n{color:var(--c)}.tool details{margin-top:2px}.tool summary{cursor:pointer;color:var(--muted);list-style:none}.tool summary::before{content:"⎿ ";opacity:.7}.tool pre{white-space:pre-wrap;margin:4px 0 0;color:#b9b9cc;max-height:280px;overflow:auto}
-.notice{font-size:12px;color:var(--muted);margin:6px 0;white-space:pre-wrap;font-family:var(--mono)}.notice.warn{color:var(--warn)}.notice.error{color:var(--bad)}.notice.ok{color:var(--ok)}.notice.info{color:var(--c)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0;max-width:860px}
-.card.perm{border-color:var(--warn)}.card.danger{border-color:var(--bad)}.card h4{margin:0 0 8px;font-size:13px;letter-spacing:.3px}.card pre{background:#0e0e14;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:300px;overflow:auto;font-family:var(--mono);font-size:12px}
-.card .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.card.resolved{opacity:.55}.card.resolved .row{display:none}
-.diff .add{color:var(--ok)}.diff .del{color:var(--bad)}.diff .hunk{color:var(--c)}
-.side h3{margin:14px 0 8px;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
-.score{display:flex;align-items:baseline;gap:8px}.score b{font-size:28px;font-weight:900}.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0 10px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--m),var(--c))}
-.chk{display:flex;gap:6px;color:var(--muted);margin:2px 0;font-size:12px}.chk.ok{color:var(--text)}.chk span:first-child{width:14px}
-.mem{border-left:2px solid var(--line);padding-left:8px;margin:6px 0;font-size:12px;color:#c9c9da}.mem small{color:var(--muted);text-transform:uppercase;font-size:10px;letter-spacing:.5px}.mem button{float:right;padding:0 6px;font-size:11px;border:0;background:none;color:var(--muted)}
-.todo{font-size:12px;margin:3px 0}.todo.done{color:var(--muted);text-decoration:line-through}
-.thinking{color:var(--muted);font-size:12px;font-family:var(--mono)}.thinking::after{content:"";display:inline-block;width:1em;animation:dots 1.2s steps(4,end) infinite}
-@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
-.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.quick button{padding:5px 9px;font-size:11px;border-radius:8px}
-@media(max-width:900px){body{grid-template-columns:1fr;grid-template-areas:"top" "chat" "composer"}#side{display:none}}
-</style></head>
-<body>
-<header><div class="brand"><b>CH</b><i>ODE</i><small>the Deck · v__VERSION__</small></div>
-<div class="pill" id="modelPill">model</div>
-<div class="pill">mode <select id="mode"><option>plan</option><option>ask</option><option>edits</option><option>yolo</option></select></div>
-<div class="pill" id="costPill">$0.000</div><div class="pill" id="ctxPill">ctx 0%</div>
-<div class="spacer"></div><div class="pill"><span class="dot" id="dot"></span><span id="busyText">idle</span></div></header>
-<main id="chat"></main>
-<aside id="side" class="side">
- <h3>ORDER</h3><div class="score"><b id="score">–</b><span id="scoreLabel" style="color:var(--muted)"></span></div><div class="bar"><i id="scoreBar" style="width:0"></i></div><div id="checks"></div>
- <div class="quick"><button onclick="send('/order')">/order</button><button onclick="send('/ship')">/ship</button><button onclick="send('/backup')">/backup</button><button onclick="send('/tidy')">/tidy</button><button onclick="post('undo',{})">undo</button></div>
- <h3>todos</h3><div id="todos" style="color:var(--muted)">–</div>
- <h3>memory</h3><div id="mems" style="color:var(--muted)">–</div>
- <h3>session</h3><div id="sess" style="color:var(--muted);font-size:12px"></div>
-</aside>
-<div id="composer"><textarea id="box" placeholder="tell CHODE what to build… (Enter to send, Shift+Enter for a new line, / for commands)"></textarea><button class="primary" id="sendBtn">send</button></div>
-<script>
-const T='__TOKEN__';const api=p=>`/t/${T}/${p}`;
-const chat=document.getElementById('chat');let cur=null,curText='';let thinkingEl=null;
-function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-function md(s){s=esc(s);const fences=[];s=s.replace(/```([\w-]*)\n([\s\S]*?)```/g,(m,l,c)=>{fences.push(`<pre><code>${c}</code></pre>`);return `\u0000${fences.length-1}\u0000`});
- s=s.replace(/^### (.*)$/gm,'<h3>$1</h3>').replace(/^## (.*)$/gm,'<h2>$1</h2>').replace(/^# (.*)$/gm,'<h1>$1</h1>');
- s=s.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
- s=s.replace(/^(?:[-*] .*(?:\n|$))+/gm,b=>'<ul>'+b.trim().split('\n').map(l=>'<li>'+l.replace(/^[-*] /,'')+'</li>').join('')+'</ul>');
- s=s.replace(/^(?:\d+[.)] .*(?:\n|$))+/gm,b=>'<ol>'+b.trim().split('\n').map(l=>'<li>'+l.replace(/^\d+[.)] /,'')+'</li>').join('')+'</ol>');
- s=s.split(/\n{2,}/).map(p=>/^<(h\d|ul|ol|pre)/.test(p.trim())||/\u0000/.test(p)?p:`<p>${p.replace(/\n/g,'<br>')}</p>`).join('');
- return s.replace(/\u0000(\d+)\u0000/g,(m,i)=>fences[i])}
-function add(html,cls){const d=document.createElement('div');d.className=cls||'';d.innerHTML=html;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}
-function ensureBot(){if(!cur){cur=add('<div class="who">chode</div><div class="b"></div>','msg bot');curText=''}return cur.querySelector('.b')}
-function diffHtml(d){return d.split('\n').map(l=>{const c=l.startsWith('+')&&!l.startsWith('+++')?'add':l.startsWith('-')&&!l.startsWith('---')?'del':l.startsWith('@@')?'hunk':'';return `<span class="${c}">${esc(l)}</span>`}).join('\n')}
-function handle(ev){switch(ev.kind){
- case 'user':cur=null;add(`<div class="who">you</div><div class="b">${esc(ev.text)}</div>`,'msg user');break;
- case 'text_start':cur=null;ensureBot();break;
- case 'text_delta':{const b=ensureBot();curText+=ev.text;b.innerHTML=md(curText);chat.scrollTop=chat.scrollHeight;break}
- case 'text_end':{const b=ensureBot();b.innerHTML=md(ev.text||curText);if(ev.dimmed)b.style.opacity=.75;cur=null;break}
- case 'tool_start':cur=null;add(`<span class="n">${esc(ev.name)}</span> ${esc(ev.preview||'')}`,'tool').dataset.name=ev.name;break;
- case 'tool_result':{const els=[...chat.querySelectorAll('.tool')].reverse();const el=els.find(e=>e.dataset.name===ev.name&&!e.querySelector('details'));const first=(ev.result||'').split('\n')[0].slice(0,140);(el||add('','tool')).insertAdjacentHTML('beforeend',`<details><summary>${esc(first)}</summary><pre>${esc(ev.result||'')}</pre></details>`);break}
- case 'tool_denied':add(`denied ${esc(ev.name)}`,'notice warn');break;
- case 'notice':add(esc(ev.text||''),'notice '+(ev.level||''));break;
- case 'todos':renderTodos(ev.todos);break;
- case 'thinking':if(ev.on){if(!thinkingEl)thinkingEl=add(esc(ev.label||'thinking'),'thinking')}else if(thinkingEl){thinkingEl.remove();thinkingEl=null}break;
- case 'permission':perm(ev);break;
- case 'question':question(ev);break;
- case 'resolved':{const c=document.getElementById('p-'+ev.id);if(c)c.classList.add('resolved');break}
- case 'busy':document.getElementById('dot').classList.toggle('on',ev.on);document.getElementById('busyText').textContent=ev.on?'working':'idle';break;
- case 'status':renderStatus(ev);break;}}
-function perm(ev){cur=null;const dang=!!ev.danger;const c=add(`<h4>${dang?'⚠ DANGEROUS — ':''}allow <code>${esc(ev.name)}</code>?</h4><div class="notice">${esc(ev.describe||'')}</div>${ev.outside?`<div class="notice warn">⚠ writes outside the working directory: ${esc(ev.outside)}</div>`:''}${ev.sensitive?`<div class="notice warn">⚠ this file usually holds secrets (${esc(ev.sensitive)})</div>`:''}${dang?`<div class="notice error">${esc(ev.danger)}</div>`:''}${ev.diff?`<pre class="diff">${diffHtml(ev.diff)}</pre>`:''}<div class="row"></div>`,'card perm'+(dang?' danger':''));
- c.id='p-'+ev.id;const row=c.querySelector('.row');const mk=(l,a,cls)=>{const b=document.createElement('button');b.textContent=l;if(cls)b.className=cls;b.onclick=()=>post('answer',{id:ev.id,answer:a});row.appendChild(b)};
- if(dang){mk('yes, run it','yes','');mk('deny','n','primary')}else{mk('allow','y','primary');mk('always this tool','a','');if(ev.can_prefix)mk(`always "${ev.prefix_word}…"`,'p','');mk('deny','n','')}}
-function question(ev){cur=null;const c=add(`<h4>CHODE asks</h4><div>${esc(ev.question)}</div><div class="row"><input id="q-${ev.id}" style="flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px;font:inherit"><button class="primary">answer</button></div>`,'card');c.id='p-'+ev.id;const inp=c.querySelector('input');const go=()=>post('answer',{id:ev.id,answer:inp.value});c.querySelector('button').onclick=go;inp.onkeydown=e=>{if(e.key==='Enter')go()};inp.focus()}
-function renderTodos(t){const el=document.getElementById('todos');if(!t||!t.length){el.textContent='–';return}el.innerHTML=t.map(x=>`<div class="todo ${x.status}">${x.status==='done'?'☑':x.status==='in_progress'?'◐':'☐'} ${esc(x.text)}</div>`).join('')}
-function renderStatus(s){document.getElementById('modelPill').textContent=`${s.provider} · ${s.model}`;document.getElementById('mode').value=s.mode;document.getElementById('costPill').textContent=s.plan?'plan':'$'+(s.cost||0).toFixed(3);document.getElementById('ctxPill').textContent='ctx '+(s.ctx||0)+'%';
- if(s.order){document.getElementById('score').textContent=s.order.score;document.getElementById('scoreLabel').textContent=s.order.label;document.getElementById('scoreBar').style.width=s.order.score+'%';document.getElementById('checks').innerHTML=(s.order.checks||[]).map(c=>`<div class="chk ${c.ok?'ok':''}"><span>${c.ok?'✓':'✗'}</span><span>${esc(c.label)}</span></div>`).join('')}
- const m=document.getElementById('mems');m.innerHTML=(s.memories||[]).length?s.memories.map(e=>`<div class="mem"><small>${esc(e.kind||'')}${e.scope==='global'?' · global':''}</small><button title="forget" onclick="post('forget',{id:'${e.id}'})">×</button><div>${esc(e.text)}</div></div>`).join(''):'<span style="color:var(--muted)">nothing yet — CHODE remembers as you work</span>';
- renderTodos(s.todos);document.getElementById('sess').innerHTML=`${esc(s.cwd)}<br>${s.tokens_in.toLocaleString()} in · ${s.tokens_out.toLocaleString()} out<br>hi ${esc(s.name)} 👋`}
-async function post(p,body){const r=await fetch(api(p),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json()}
-function send(text){const box=document.getElementById('box');const t=(text!==undefined?text:box.value).trim();if(!t)return;if(text===undefined){box.value='';box.style.height='48px'}post('send',{message:t})}
-document.getElementById('sendBtn').onclick=()=>send();const box=document.getElementById('box');box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}};box.oninput=()=>{box.style.height='48px';box.style.height=Math.min(200,box.scrollHeight)+'px'};
-document.getElementById('mode').onchange=e=>post('mode',{mode:e.target.value});
-fetch(api('state')).then(r=>r.json()).then(s=>{renderStatus(s);(s.transcript||[]).forEach(handle);cur=null;});
-const es=new EventSource(api('events'));es.onmessage=e=>handle(JSON.parse(e.data));es.onerror=()=>{document.getElementById('busyText').textContent='reconnecting…'};
-</script></body></html>
-"""

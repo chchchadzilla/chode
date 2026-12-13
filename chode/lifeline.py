@@ -399,6 +399,19 @@ def verify_model(cfg, name, client=None, available=None):
 # Startup guarantee
 # --------------------------------------------------------------------------
 
+def leaving_note(cfg, old, new):
+    """A line for the moment a session moves from a brain on this computer to one that is not. Someone who
+    chose a local model may have chosen it so that nothing leaves the machine; a switch must say that it does."""
+    from .privacy import on_this_computer, provider_url
+
+    def here(p):
+        return p in PROVIDERS and PROVIDERS[p][0] != "plan" and on_this_computer(provider_url(cfg, p))
+    if here(old) and not here(new):
+        return (f"\n  ⚠ {new} is not on this computer: what you send from now on goes there. "
+                "To keep everything on this computer: /config fallbacks false")
+    return ""
+
+
 def ensure_usable(cfg, notify=None):
     """If the configured provider can't possibly work (no key, server down), switch to the best rung
     of the ladder for this session. Returns a note or None."""
@@ -417,7 +430,7 @@ def ensure_usable(cfg, notify=None):
     cfg["provider"], cfg["model"] = np_, nm or ""
     why = "no API key" if PROVIDERS[p][2] else "not reachable"
     note = (f"{p} is unusable ({why}) → using {np_}{(' / ' + nm) if nm else ''} for this session. "
-            f"`/provider keep` makes it the default; `chode setup` to change.")
+            f"`/provider keep` makes it the default; `chode setup` to change.") + leaving_note(cfg, p, np_)
     if notify:
         notify(note, "warn")
     return note

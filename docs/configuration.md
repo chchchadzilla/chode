@@ -49,6 +49,11 @@ atomically.
 | `publish.sign_off` | `""` | truthy → `--signoff` |
 | `plans.claude|codex|gemini|custom` | templates | `command`, `model_flag`, `resume_flag` with `{model} {resume} {mcp_config} {system_file} {system} {cwd}`. No `{prompt}` in `command` → the prompt is sent on stdin (the default); with `{prompt}` it goes on argv. See [plan-bridge.md](plan-bridge.md) |
 | `gui.port` / `gui.open_browser` | 7331 / true | |
+| `fleet.runners` / `fleet.max_runners` | 3 / 6 | how many runners `race` starts when you don't say; the most it will ever start |
+| `fleet.check` | `""` | a command run in every runner's copy when it finishes (`pytest -q`); its result is on the board |
+| `fleet.setup` | `""` | a command run once in each fresh copy before the runner starts (`npm ci`) |
+| `fleet.copy` | `[".env", ".env.local", ".chode"]` | ignored files and folders copied into each runner's copy |
+| `fleet.notify` | true | ring the bell / notify when a runner needs you or a run finishes |
 | `banner.image_provider` | `auto` | `openai` / `gemini` / `xai` / `auto` |
 | `agents.subagent_model` / `agents.max_depth` | `""` / 2 | |
 | `fallbacks` | `"auto"` | lifeline ladder: `"auto"`, a list of `"provider"` / `"provider:model"`, or `false` (see [lifeline.md](lifeline.md)) |

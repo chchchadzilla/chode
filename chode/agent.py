@@ -139,11 +139,13 @@ def run_agent(client, perms, system, history, ui=None, max_turns=MAX_AGENT_TURNS
     hooks = a.hooks
     final_text = ""
     for _ in range(max_turns):
+        state.check_cancel()
         started = [False]
         spinner = ui.thinking(client.model)
         spinner.__enter__()
 
         def on_text(delta, _s=spinner):
+            state.check_cancel()
             if not started[0]:
                 _s.stop()
                 ui.text_start()
@@ -169,6 +171,7 @@ def run_agent(client, perms, system, history, ui=None, max_turns=MAX_AGENT_TURNS
 
         history.append({"role": "assistant", "content": text, "tool_calls": calls})
         for tc in calls:
+            state.check_cancel()
             name, args = tc["name"], tc["arguments"] if isinstance(tc["arguments"], dict) else {}
             result = _run_one_tool(name, args, perms, ui, hooks, cfg)
             history.append({"role": "tool", "tool_call_id": tc["id"], "name": name, "content": result})

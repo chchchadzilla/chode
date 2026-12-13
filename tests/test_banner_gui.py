@@ -44,11 +44,13 @@ def test_deck_server(project, mock_llm):
         deck.start()
         base = f"http://127.0.0.1:{port}"
         try:
-            r = urllib.request.urlopen(base + "/", timeout=5)
-            assert "the Deck" in r.read().decode()
+            with pytest.raises(urllib.error.HTTPError) as bare:       # the bare address never leads to the keyed one
+                urllib.request.urlopen(base + "/", timeout=5)
+            assert bare.value.code == 404 and deck.token not in bare.value.read().decode()
             with pytest.raises(urllib.error.HTTPError):
                 urllib.request.urlopen(base + "/t/wrongtoken/state", timeout=5)
             api = f"{base}/t/{deck.token}"
+            assert "the Deck" in urllib.request.urlopen(api + "/", timeout=5).read().decode()
             st = json.loads(urllib.request.urlopen(api + "/state", timeout=5).read())
             assert st["mode"] == "yolo" and "order" in st and st["provider"] == "local"
             req = urllib.request.Request(api + "/send", data=json.dumps({"message": "hello"}).encode(),

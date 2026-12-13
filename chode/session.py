@@ -85,6 +85,14 @@ class SessionStore:
         except Exception:
             pass
 
+    def switch_to(self, path, current_history, **meta):
+        """Continue a saved session. What was on screen is saved to ITS OWN file first; from here on this store
+        writes to the resumed session's file. (Without this the resumed conversation was written over the file of
+        the one you had just left, which was then gone.)"""
+        self.save(current_history, **meta)
+        self.file = Path(path)
+        self.meta = dict(self.load_meta(path))
+
     @staticmethod
     def list_sessions(cwd=None):
         d = session_dir_for_cwd(cwd)
@@ -114,6 +122,42 @@ def session_summary(path):
     first = first.strip().splitlines()[0] if first.strip() else ""
     ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
     return f"{ts}  ({len(hist)} msgs)  {first[:70]}"
+
+
+def search_sessions(query="", cwd=None, limit=30):
+    """This project's saved sessions, newest first. With a query: only those whose text holds every word —
+    what was said AND what the tools did (commands run, files touched), so "the one where we fixed the login
+    test" is findable by a file name. Returns [{file, path, ts, messages, title, snippet, model}]."""
+    words = [w for w in (query or "").lower().split() if w]
+    out = []
+    for f in SessionStore.list_sessions(cwd):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        hist = data.get("history") or []
+        texts = [m.get("content") for m in hist if isinstance(m.get("content"), str) and m.get("content")]
+        for m in hist:
+            for tc in m.get("tool_calls") or []:
+                try:
+                    texts.append(json.dumps(tc.get("arguments"), ensure_ascii=False))
+                except Exception:
+                    pass
+        first = next((m["content"] for m in hist if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+        title = first.strip().splitlines()[0] if first.strip() else "(empty)"
+        snippet = ""
+        if words:
+            raw = "\n".join(texts)
+            low = raw.lower()
+            if not all(w in low for w in words):
+                continue
+            i = low.find(words[0])
+            snippet = " ".join(raw[max(0, i - 60):i + 110].split())
+        out.append({"file": f.name, "path": str(f), "ts": f.stat().st_mtime, "messages": len(hist), "title": title[:100],
+                    "snippet": snippet, "model": (data.get("meta") or {}).get("model", "")})
+        if len(out) >= limit:
+            break
+    return out
 
 
 def prune_sessions(keep=200):

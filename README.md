@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/chchchadzilla/chode/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/chchchadzilla/chode?style=flat-square&color=ff3fb3&label=release"></a>
-  <img alt="tests" src="https://img.shields.io/badge/tests-137%20passing%20offline-3dff8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-243%20passing%20offline-3dff8f?style=flat-square">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2ee6ff?style=flat-square"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-2ee6ff?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-1%20(requests)-2ee6ff?style=flat-square">
@@ -18,9 +18,9 @@ The coding harness that works with <i>any</i> AI, rides the subscription you alr
 
 <p align="center"><i>c'mon, don't be a chode. you can do this.</i></p>
 
-<p align="center"><b>CHODE 2 — thiccer, shorter, more tuna cans.</b><br>
-Your Claude / ChatGPT / Gemini plan now drives CHODE's tools from any folder, with CHODE's own permission prompts and <code>/undo</code>.<br>
-Errors are four lines. Hints name a command that exists on your machine. Shipping stacks 🥫.</p>
+<p align="center"><b>New in 2.0.1: Race.</b><br>
+<code>chode race "&lt;task&gt;"</code> gives one task to several brains at once, each in its own private copy of your project.<br>
+You see who needs you, what each one changed and whether your check passed. You keep the best. Keep can be undone.</p>
 
 ---
 
@@ -38,28 +38,28 @@ Three things make it different from every other coding agent:
 
 ---
 
-## 60-second start (no coding required)
+## Start (no coding required)
 
-### 1. Get Python (skip if you have it)
+### 1. Paste one line
 
-| you're on | do this |
-|---|---|
-| **Windows** | Go to [python.org/downloads](https://www.python.org/downloads/), click the big yellow button, run it, and **tick the box that says "Add python.exe to PATH"**. That box matters. |
-| **Mac** | Open *Terminal* (press ⌘-space, type `terminal`). Paste: `python3 --version`. If it says a version, you're done. If not: `xcode-select --install` or `brew install python3`. |
-| **Linux** | You almost certainly have it. If not: `sudo apt install python3 python3-pip` (Debian/Ubuntu) or your distro's equivalent. |
+**Windows.** Press the Windows key, type `powershell`, press Enter, and paste:
 
-### 2. Install CHODE
-
-Pick ONE. Paste it into your terminal (PowerShell on Windows) and press Enter.
-
-```bash
-# the one-liner (mac / linux)
-curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh
-```
 ```powershell
-# the one-liner (windows powershell)
 irm https://raw.githubusercontent.com/chchchadzilla/chode/main/install.ps1 | iex
 ```
+
+No Python on the computer? The installer says so, asks, and gets it for you (for your user account only, no administrator rights). When it finishes there is a **CHODE** icon on your Desktop and in the Start menu, and a `Documents\CHODE` folder for your projects.
+
+**Mac or Linux.** Open *Terminal* and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/chchchadzilla/chode/main/install.sh | sh
+```
+
+It needs Python 3.9 or newer (`python3 --version` tells you; Macs: `xcode-select --install` or `brew install python3`; Debian/Ubuntu: `sudo apt install python3 python3-pip python3-venv`). It never uses `sudo` itself.
+
+Other ways, any system:
+
 ```bash
 # or with pipx / pip (any OS)
 pipx install git+https://github.com/chchchadzilla/chode
@@ -73,27 +73,29 @@ git clone https://github.com/chchchadzilla/chode.git && cd chode
 chode-start.bat          # windows
 ```
 
-> **"It says `chode` is not recognized."** Try `python -m chode` (or `python3 -m chode`). Same thing, longer name.
+> **"It says `chode` is not recognized."** Open a new terminal window. Still no? The installer's last lines name the exact command that works on your computer: `python -m chode` on Windows, `python3 -m chode` or `~/.local/bin/chode` on macOS and Linux.
 
-### 3. Run it
+### 2. Run it
+
+Double-click **CHODE** on your Desktop (Windows), or type this in any folder:
 
 ```bash
 chode
 ```
 
-You'll see CHAD and CODE smash into each other (that's the intro — it's fine, it's supposed to do that) and a menu. Pick **Setup**. It asks you four questions:
+You'll see CHAD and CODE smash into each other (that's the intro — it's fine, it's supposed to do that) and a menu. **Press Enter.** That's it: there is nothing to set up first. With nothing configured, CHODE uses a Claude / ChatGPT / Gemini subscription if its command-line program is installed and signed in on this computer, and otherwise a free model that needs no key and no account.
 
-1. **What should I call you?** — your name. Or "legend". Your call.
-2. **How should CHODE think?** — this is the only one that matters:
-   - **Subscription I already pay for** → you have Claude Pro/Max, ChatGPT Plus/Pro, or Google AI Pro/Ultra. Pick it. No key needed.
-   - **API key** → you have (or will get) a key from Anthropic / OpenAI / Google / xAI / DeepSeek / OpenRouter. Paste it. It's stored on your machine only.
-   - **Local & free** → you installed [Ollama](https://ollama.com) or LM Studio. Nothing leaves your computer. Costs $0.
-3. **Permission mode** — `ask` is the default: CHODE asks before it changes a file or runs a command. Keep `ask` until you trust it.
-4. **The ORDER stuff** — daily backups? remember things between sessions? auto-commit? (yes, yes, your call)
+Want to choose? Pick **Setup** in the menu. The one question that matters is *how should CHODE think*:
 
-Then pick **Import** if you've used Claude Code / Cursor / Codex / VS Code before. Everything you set up there comes along.
+- **Subscription I already pay for** → Claude Pro/Max, ChatGPT Plus/Pro, or Google AI Pro/Ultra. No key needed.
+- **API key** → from Anthropic / OpenAI / Google / xAI / DeepSeek / OpenRouter. It's stored on your machine only.
+- **Local & free** → [Ollama](https://ollama.com) or LM Studio. Nothing leaves your computer. Costs $0.
 
-### 4. Say something
+Everything else it asks (your name, a colour, backups, memory) has a sensible default; Enter through them. `ask` is the default permission mode: CHODE asks before it changes a file or runs a command.
+
+Pick **Import** if you've used Claude Code / Cursor / Codex / VS Code before. Everything you set up there comes along.
+
+### 3. Say something
 
 ```
 you › make me a tiny website that shows the time in big friendly letters
@@ -102,6 +104,26 @@ you › make me a tiny website that shows the time in big friendly letters
 That's it. That's the whole tutorial. CHODE will make a folder, write the files, open it if it can, and tell you what it did in words you can read. Ask it to change the colors. Ask it why it did something. Ask it to put the project on GitHub (`/ship`). You're coding now.
 
 ---
+
+## Race, Side and the Deck
+
+One brain's first try isn't always the best one. So ask several at once.
+
+```
+chode race "add a dark mode toggle to the settings page" --check "npm test"
+```
+
+- **One task, several brains.** Your Claude, ChatGPT or Gemini subscription, an API key, a local model: whichever you have set up. `--with claude,codex` picks them; with only one brain you get two runners that are told to take different approaches. A race uses the brain you are on, then the others you set up; it never adds another one on its own, and a runner never switches brains.
+- **Each runner works in its own private copy** of the project, made from a snapshot of the folder exactly as it is: uncommitted and untracked files included. Your files, your git index, your branches and your stash are not touched. A plain folder works too; it gets no `.git`.
+- **You see exactly where each one is**: *Needs you* (it wants to run a command: yes or no?), *Working*, *Done*, *Failed*, *Stopped*, *Stale*. Six words, the same in the terminal and in the browser.
+- **`--check "<command>"`** runs your tests in every runner's copy, so "which one works" is a fact on the board.
+- **Keep the best.** `keep` brings that runner's changes into your project. If you edited the same lines in the meantime, nothing is written. `/runs undo` puts your files back. What the other runners changed is parked as patch files for 14 days before it is deleted.
+
+`chode side "<task>"` sends one runner off in the background while you keep working. `chode runs` shows what is running and what is waiting for you.
+
+**The Deck** (`chode gui`, or `/gui` from a session) is the same thing in your browser: every runner on one wall with Allow and Deny on the card, each runner's changes as a diff where you click a line number, write a note, and send your notes back with the code they point at, plus stop, history search and a phone-sized layout. One page, no framework, nothing loaded from the internet.
+
+Details: [docs/fleet.md](docs/fleet.md) · [docs/gui.md](docs/gui.md).
 
 ## It always works (the lifeline)
 
@@ -166,9 +188,11 @@ you › #we deploy from the release branch, never main    ← saved to CHODE.md
 | `/search <q>` · `/index` | local RAG |
 | `/import [folder…] [--drives]` · `/plans` · `/ride claude\|codex\|gemini` | friction removal |
 | `/fix` · `/why` · `/lifeline` · `/provider keep` · `/login` | repair the model connection · the full story of the last failure · the fallback ladder · keep a fallback as default · sign in a plan CLI |
+| `/race <task>` · `/side <task>` · `/runs` | several brains on one task, each in its own copy · one runner in the background · what's running, keep, drop, undo |
 | `/cans` | your stack of tuna cans: `/ship` = 1, `/release` = a six-pack |
 | `/gui` | open the Deck |
-| `/undo` · `/diff` · `/git` · `/cost` · `/compact` · `/resume` · `/export` | session |
+| `/privacy` | every address CHODE can contact with your settings, and what it keeps on this computer |
+| `/undo` · `/diff` · `/git` · `/cost` · `/compact` · `/resume [words]` · `/export` | session (`/resume login test` finds the session that mentions it) |
 | `/skills` · `/agents` · `/mcp` · `/hooks` · `/permissions` · `/config` | gear |
 
 Every markdown file in `~/.chode/commands/` (or `.chode/commands/`, or `.claude/commands/`) becomes a `/command`. `$ARGUMENTS` is replaced with whatever you type after it.
@@ -187,6 +211,10 @@ chode ship [msg] · chode release vX.Y.Z    chode banner [name]
 chode doctor · chode health                chode mcp-serve         CHODE as an MCP server
 chode fix                  connection doctor      chode lifeline          what can answer here
 chode why                  what's wrong + what to do, in full     chode cans     your stack 🥫
+chode race "<task>"        several brains, each in its own copy; keep the best   (-n 3 · --with claude,codex · --check "pytest -q")
+chode side "<task>"        one runner in the background           chode runs     running · waiting · keep · drop · undo
+chode sessions [words]     find a past session                    chode privacy  every address CHODE can contact
+chode uninstall            remove it (asks before touching your data)
 chode skills · chode memory · chode ledger · chode conscience
 ```
 
@@ -306,7 +334,8 @@ Mechanically:
 - **Secrets:** API keys, tokens, JWTs, private keys are redacted before tool output reaches a model; `/ship` refuses to commit them; reads of `.env`/`.ssh`/… warn.
 - **Web:** cloud-metadata endpoints are never fetched; fetched content is wrapped as untrusted data and scanned for prompt-injection phrases (logged if found).
 - **Ledger:** `/ledger` lists every risky moment with a timestamp. `/undo` reverts the last file change (stacked).
-- **Local-only:** config is `chmod 600`, the GUI binds `127.0.0.1` behind a random token, nothing phones home.
+- **Runners:** a race or side task runs each brain in a private copy of the project; in `ask` mode a runner may edit its own copy without asking, and every command it wants to run still asks you. A copy is isolation of *work*, not a sandbox: a command you approve runs on your computer.
+- **Local-only:** config is `chmod 600`, the GUI binds `127.0.0.1` behind a random token and loads nothing from the internet, and nothing phones home: no telemetry, no update check, no account. `chode privacy` prints every address CHODE can contact with your settings.
 
 ---
 
@@ -333,7 +362,10 @@ Mechanically:
 
 | it says | do |
 |---|---|
-| `python: command not found` / `not recognized` | Install Python (step 1). On Windows, re-run the installer and tick "Add python.exe to PATH". Close and reopen the terminal. |
+| `python: command not found` / `not recognized` | On Windows, run the one-line installer again: it gets Python for you. Elsewhere, install Python 3.9+ and reopen the terminal. |
+| a race says `this needs git` | Races and side tasks use git to copy the project: `winget install --id Git.Git` (Windows), then a new terminal. Everything else in CHODE works without it. |
+| a runner is `Stale` | Its window was closed or it crashed; what it did so far is still in its copy. `/runs tell <n> continue` sends it back to work, `/runs keep <n>` takes what it has, `/runs drop <n>` parks it. |
+| I want it gone | `chode uninstall`. It removes the shortcuts, asks before deleting `~/.chode`, and prints the one command that removes the program. |
 | `chode: command not found` / `not recognized` | You started CHODE from a checkout, so there is no `chode` command: use `.\chode-start` (Windows) or `./chode-start` instead, same arguments. CHODE's own hints already say that. To get a real `chode` command: `pip install -e .` in that folder. |
 | `no API key for anthropic` | `chode setup` → *Just make it work (free)*, or paste a key, or choose local. CHODE also falls back on its own at startup. |
 | `the model didn't answer — [not_found] …` | CHODE auto-corrects model names when it can; otherwise `/models` then `/model <name>`, or just `/fix`. Vendor ids are odd: Anthropic's is `claude-opus-5-5`, not `anthropic/opus-5.5` — type whatever, CHODE normalizes it and checks the live list. |

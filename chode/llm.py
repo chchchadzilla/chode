@@ -17,6 +17,7 @@ import time
 
 import requests
 
+from . import state
 from .config import MODEL_FALLBACKS, PROVIDERS, api_key_for, price_for, resolve_model
 from .ui import dim
 
@@ -269,10 +270,13 @@ class LLMClient:
             self.cfg["_fallback_from"] = self.provider
             self.cfg["_fallback_model"] = self.cfg.get("model", "")
         why = f"{reason.kind}: {str(reason)[:120]}" if reason is not None else "unusable"
+        from .lifeline import leaving_note
+        leaving = leaving_note(self.cfg, self.provider, provider)
         self.cfg["provider"], self.cfg["model"] = provider, model or ""
         self._plan = None
         self._notify(f"{self.switched_from[0] if self.switched_from else '?'} failed ({why}) → falling back to "
-                     f"{provider}{(' / ' + model) if model else ''}" + (f"\n  → {reason.hint}" if reason is not None and reason.hint else ""))
+                     f"{provider}{(' / ' + model) if model else ''}" + (f"\n  → {reason.hint}" if reason is not None and reason.hint else "")
+                     + leaving)
 
     def _remember_good(self):
         key = (self.provider, self.cfg.get("model", ""))
@@ -353,13 +357,14 @@ class LLMClient:
         last_err = None
         for attempt in range(retries + 1):
             try:
-                r = requests.post(url, headers=headers, json=payload, timeout=(15, 600), stream=stream)
+                r = state.interruptible(lambda: requests.post(url, headers=headers, json=payload, timeout=(15, 600),
+                                                              stream=stream))
             except _NET_EXC as e:
                 last_err = e
                 if attempt < retries:
                     wait = 1.5 * (2 ** attempt)
                     print(dim(f"\r  can't reach {self.provider} ({type(e).__name__}), retrying in {wait:.0f}s…"))
-                    time.sleep(wait)
+                    state.pause(wait)
                     continue
                 raise LLMError(f"Could not reach {url} ({type(e).__name__})", kind="network", provider=self.provider,
                                model=self.model, hint=lifeline.hint("network", self.provider, self.model))
@@ -377,7 +382,7 @@ class LLMClient:
                     wait = 2.0 * (attempt + 1)
                 last_err = f"HTTP {r.status_code}"
                 print(dim(f"\r  {self.provider}: {last_err}, retrying in {wait:.0f}s…"))
-                time.sleep(wait)
+                state.pause(wait)
                 continue
             detail = body
             try:
@@ -391,10 +396,48 @@ class LLMClient:
         raise LLMError(f"gave up after retries ({last_err})", kind="overloaded", provider=self.provider, model=self.model,
                        hint=lifeline.hint("overloaded", self.provider, self.model))
 
+    @staticmethod
+    def _lines(resp):
+        """The stream's lines. Where a turn is stopped by a flag (the Deck), a helper thread does the reading so
+        the gap before the model's first word — or between two words — can be interrupted, and the connection is
+        closed so the model stops writing."""
+        a = state.app()
+        if a is None or not a.stoppable:
+            yield from resp.iter_lines(decode_unicode=True)
+            return
+        import queue
+        import threading
+        q, done = queue.Queue(), object()
+
+        def pump():
+            try:
+                for raw in resp.iter_lines(decode_unicode=True):
+                    q.put(raw)
+                q.put(done)
+            except BaseException as e:
+                q.put(e)
+        threading.Thread(target=pump, daemon=True).start()
+        while True:
+            if a.cancel.is_set():
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+                raise KeyboardInterrupt
+            try:
+                item = q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if item is done:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+
     def _sse(self, resp):
         """Yield parsed JSON objects from an SSE stream; network drops become LLMError(network)."""
         try:
-            for raw in resp.iter_lines(decode_unicode=True):
+            for raw in self._lines(resp):
                 if not raw:
                     continue
                 line = raw.strip()
