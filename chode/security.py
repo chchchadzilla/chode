@@ -80,15 +80,46 @@ def _starts_with_command(segment, prefix):
     return bool(prefix) and (segment == prefix or segment.startswith(prefix + " "))
 
 
+# git options that write a file or run a program, whatever the subcommand: `git log --output=.git/config` rewrites
+# git's own settings and `git diff --output=/any/file` empties any file, both under an allowed `git log`/`git diff`.
+_GIT_WRITES_OR_RUNS = re.compile(r"(?:^|\s)(?:--output|--ext-diff|--textconv|--exec|--upload-pack|--receive-pack|--open-files-in-pager|-O\S*)(?:=|\s|$)")
+_GIT_BRANCH_LISTS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "-l", "--show-current",
+                     "--no-color", "--color", "--column", "--no-column", "--merged", "--no-merged", "--contains",
+                     "--no-contains", "--points-at"}
+_GIT_BRANCH_TAKES_VALUE = {"--list", "-l", "--merged", "--no-merged", "--contains", "--no-contains", "--points-at"}
+
+
+def _git_only_reads(segment):
+    """An allow-listed git command is waved through only in a form that cannot write or run anything.
+    `git branch` lists; with a name or -d/-D/-m/-f it creates, deletes or moves a branch, so that asks."""
+    toks = segment.split()
+    if toks[:1] != ["git"]:
+        return True
+    if _GIT_WRITES_OR_RUNS.search(segment):
+        return False
+    if toks[1:2] == ["branch"]:
+        rest, i = toks[2:], 0
+        while i < len(rest):
+            t = rest[i]
+            if t in _GIT_BRANCH_TAKES_VALUE:
+                if i + 1 < len(rest) and not rest[i + 1].startswith("-"):
+                    i += 1
+            elif not (t in _GIT_BRANCH_LISTS or t.startswith(("--sort=", "--format=", "--color=", "--column="))):
+                return False
+            i += 1
+    return True
+
+
 def command_matches_prefix(cmd, prefixes):
     """True only if EVERY command in the line starts with an allowed prefix (whole words: `cat` does not
-    allow `catastrophe.sh`), and none of them writes a file (`echo x > f`) or nests another command
-    (`$(…)`, backticks). Otherwise `git status & del notes.txt` would ride through on `git status`."""
+    allow `catastrophe.sh`), and none of them writes a file (`echo x > f`, `git diff --output=f`), changes a
+    branch, or nests another command (`$(…)`, backticks). Otherwise `git status & del notes.txt` would ride
+    through on `git status`."""
     segments = command_segments(cmd)
     if not segments:
         return False
     for seg in segments:
-        if _WRITES_OR_NESTS.search(seg):
+        if _WRITES_OR_NESTS.search(seg) or not _git_only_reads(seg):
             return False
         if not any(_starts_with_command(seg, p) for p in prefixes if p):
             return False
@@ -176,16 +207,32 @@ def sensitive_path(path):
 _CONTROL_FILES = {"hooks.json", "config.json", "permissions.json", "mcp.json"}
 
 
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206a\u206b\u206c\u206d\u206e\u206f\ufeff"))
+_SHORT_NAME = re.compile(r"~\d")
+
+
+def _as_the_disk_sees_it(part):
+    """One path component the way a Windows or macOS disk resolves it, so `.GIT`, `.git.`, `.git ` , `GIT~1`,
+    `.git::$INDEX_ALLOCATION` and `.g<zero-width>it` are all recognised as the `.git` they open."""
+    part = part.translate(_INVISIBLE).lower().split(":", 1)[0].rstrip(". ")
+    if re.fullmatch(r"git~\d+", part):
+        return ".git"
+    if re.fullmatch(r"chode~\d+", part):
+        return ".chode"
+    return part
+
+
 def control_file(path):
     """A reason string when writing this path could make git or CHODE run commands unasked; else None."""
     try:
-        parts = [p.lower() for p in Path(path).expanduser().parts]
+        raw = Path(str(path).replace("\\", "/")).expanduser().parts
+        parts = [_as_the_disk_sees_it(p) for p in raw]
     except Exception:
         return None
-    if ".git" in parts[:-1] or (parts and parts[-1] == ".git"):
+    if ".git" in parts:
         return "writes inside .git, where a hook or a setting can make git run commands by itself"
-    if len(parts) >= 2 and parts[-2] == ".chode" and parts[-1] in _CONTROL_FILES:
-        return f"rewrites CHODE's own {parts[-1]} (hooks, allowed commands or tool servers): it would take effect unasked"
+    if len(parts) >= 2 and parts[-2] == ".chode" and (parts[-1] in _CONTROL_FILES or _SHORT_NAME.search(parts[-1])):
+        return f"rewrites CHODE's own {raw[-1]} (hooks, allowed commands or tool servers): it would take effect unasked"
     return None
 
 

@@ -85,3 +85,32 @@ def test_a_model_cannot_grant_itself_commands_by_editing_a_file(project):
             assert verdict == "prompt" and info["danger"], (mode, name, args["path"])
             assert perms.ask(name, args) is False                    # nobody at the keyboard here → refused, not done
     assert not (tmp / ".git" / "hooks" / "pre-commit").exists() or "evil" not in (tmp / ".git" / "hooks" / "pre-commit").read_text()
+
+
+def test_an_allowed_git_command_cannot_write_or_run_anything():
+    """Found in review: `git log` and `git diff` are on the default allow list, and `--output=` let them rewrite
+    .git/config (which then ran a command) or empty any file on the computer, with nobody asked."""
+    allow = ["git status", "git diff", "git log", "git branch", "ls", "cat"]
+    for ok in ("git status", "git diff", "git diff --stat HEAD~1", "git log --oneline -5", "git log --format=%H -n 3 -- src/app.py",
+               "git branch", "git branch -a", "git branch -vv --sort=-committerdate", "git branch --list 'feat/*'",
+               "git branch --contains HEAD", "git branch --show-current", "git log && git status"):
+        assert command_matches_prefix(ok, allow), ok
+    for bad in ('git log -1 "--format=[core]%nfsmonitor = touch /tmp/x" --output=.git/config', "git diff --output=/home/me/app.py",
+                "git diff --output app.py", "git log --output=x", "git diff --ext-diff", "git log -p --textconv", "git diff -Oorderfile",
+                "git branch -D main", "git branch -d feature", "git branch newbranch", "git branch -m old new", "git branch -f main HEAD~3",
+                "git branch --delete main", "git branch -a -D main", "git status && git branch -D main"):
+        assert not command_matches_prefix(bad, allow), bad
+
+
+def test_control_files_are_recognised_under_every_name_the_disk_accepts():
+    """Windows opens `.git` when asked for `.GIT`, `.git.`, `.git ` or its short name `GIT~1`; macOS ignores
+    zero-width characters in a name. Each of those must get the same typed-yes prompt as `.git` itself."""
+    from chode.security import control_file
+    for p in (".git/config", ".GIT/config", ".git./config", ".git /hooks/pre-commit", "GIT~1/config", "git~2/config",
+              ".git::$INDEX_ALLOCATION/config", ".g\u200cit/config", "sub/../.git/config", "a\\.git\\config", ".git",
+              ".chode/hooks.json", ".chode/HOOKS.JSON", ".chode./config.json", "CHODE~1/mcp.json", ".chode/HOOKS~1.JSO",
+              ".chode/permissions.json:stream"):
+        assert control_file(p), p
+    for p in ("src/app.py", ".gitignore", ".gitattributes", ".github/workflows/x.yml", "git/config", "docs/.gitkeep",
+              ".chode/commands/x.md", ".chode/notes.md", "my~1file.txt", ".chodeish/hooks.json"):
+        assert not control_file(p), p
