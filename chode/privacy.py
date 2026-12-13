@@ -157,10 +157,16 @@ def _python_words():
     """The shortest thing to type that runs THIS Python: its bare name when that is what the name finds, else its
     full path (quoted; with PowerShell's `&` on Windows, where a quoted path alone is not a command)."""
     exe = sys.executable or "python"
-    for name in ("python", "python3", "py"):
-        if name != "py" and _same_file(shutil.which(name), exe):
+    for name in ("python", "python3"):
+        if _same_path(shutil.which(name), exe):
             return name
     return f'& "{exe}"' if os.name == "nt" else f'"{exe}"'
+
+
+def _same_path(a, b):
+    """The same path as written, links NOT followed: a virtual environment's `python` is a link to the system's
+    Python, and it is the environment's one that holds the package."""
+    return bool(a and b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 def how_installed():

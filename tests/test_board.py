@@ -316,8 +316,19 @@ def test_the_removal_command_matches_how_chode_was_installed(monkeypatch, tmp_pa
     assert kind == "venv" and str(other / "bin" / "python") in cmd and cmd.endswith("-m pip uninstall -y chode")
     # 3. a plain install: the short name, when the short name really is this Python
     monkeypatch.setattr(sys, "prefix", "/usr")
-    monkeypatch.setattr(privacy, "_same_file", lambda a, b: a == "/usr/bin/python3")
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
     assert privacy.how_installed() == ("pip", "python3 -m pip uninstall -y chode")
+    # a real environment, where bin/python is a LINK to the system's Python: the short name must not be offered
+    import subprocess
+    env = tmp_path / "realenv"
+    made = subprocess.run([sys.orig_argv[0] if hasattr(sys, "orig_argv") else "python3", "-m", "venv", "--without-pip", str(env)], capture_output=True)
+    exe = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if made.returncode == 0 and exe.exists():
+        monkeypatch.setattr(privacy.shutil, "which", lambda name: os.path.realpath(exe))     # what `python` finds: the system's
+        monkeypatch.setattr(sys, "prefix", str(env))
+        monkeypatch.setattr(sys, "executable", str(exe))
+        kind, cmd = privacy.how_installed()
+        assert kind == "venv" and str(exe) in cmd, cmd
     # 4. not a package at all
     monkeypatch.setattr(metadata, "distribution", lambda name: (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
     assert privacy.how_installed()[0] == "checkout"
