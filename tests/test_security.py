@@ -158,6 +158,11 @@ def test_a_command_in_disguise_is_never_waved_through():
                            ("git log --format=%h", "pwsh", True), ("git log --format=%h", "sh", True),
                            ("git status > $null", "win", False), ("git status > NUL", "win", False), ("cat src\\app.py", "win", False)):
         assert command_matches_prefix(cmd, allow, shell=shell) is ok, (cmd, shell)
+    # the shell turns an unquoted wildcard into file names, and a file can be called `--output=x`
+    for cmd in ("git diff *", "git log -- *.py", "git diff src/[ab].py", "git status ?"):
+        assert not command_matches_prefix(cmd, allow, shell="sh"), cmd
+    for cmd in ("git diff -- '*.py'", 'git log -- "src/*.py"', "git diff HEAD~1", "cat *.py", "ls *.txt"):
+        assert command_matches_prefix(cmd, allow, shell="sh"), cmd
     # a prefix the user added is still a prefix, and still cannot be dressed up
     assert command_matches_prefix("npm test -- --watch=false", allow + ["npm test"], shell="sh")
     assert not command_matches_prefix("npm test > out.txt", allow + ["npm test"], shell="sh")

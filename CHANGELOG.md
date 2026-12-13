@@ -122,6 +122,10 @@ reproduces any longer.
   (the keep now stops and names it).
 - `stop` trusted a process handle from an earlier start of the same runner and could signal a process id that
   was no longer the runner's.
+- Hardening from a third pass: one keep or undo at a time per project (two at once could each check, then both
+  write); an unquoted wildcard in an allowed git command asks (the shell turns `*` into file names, and a file
+  can be called `--output=x`); a folder merely called `venv` is looked into like any other; a forced drop
+  says what it did not park.
 - **The Deck:** the bare address redirected to the keyed link, so any program on the computer could get the key
   (it no longer does, and requests from other sites or a wrong `Host` are refused); resuming a past session
   wrote it over the one you had left (in the terminal's `/resume` too); **Stop** waited for the model's first
@@ -135,7 +139,9 @@ reproduces any longer.
   accent in the user's folder name arrives garbled in Windows PowerShell 5.1.
 
 ### Notes
-- Verified here: 241 tests; the reviewers' reproduction scripts re-run against the fixes; the Deck driven in
+- Verified here: 243 tests; the reviewers' reproduction scripts re-run against the fixes; every command line
+  the allow-list approves, out of 235 hostile ones, executed in real sh, bash and PowerShell 7 with nothing
+  changed on disk; the Deck driven in
   headless Chromium (race, review notes, keep, undo, stop, a refused Tell, phone layout); a real two-runner race
   on a Claude subscription; `install.sh` and `install.ps1` run with stand-in commands under sh and PowerShell 7;
   the Orca facts on the landing page re-checked against its release page, issue tracker and source.

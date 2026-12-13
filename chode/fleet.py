@@ -544,8 +544,8 @@ def unseen(base, wt, tree=None, nested=(), left_out=()):
             elif not _same_as_project(base, wt, rel):
                 files.append(rel)
             continue
-        if leaf in _BYPRODUCT_DIRS:
-            dirs.append(rel)
+        if leaf in _BYPRODUCT_DIRS and not (leaf in ("venv", ".venv") and not (wt / name / "pyvenv.cfg").exists()):
+            dirs.append(rel)                    # (a folder merely CALLED venv, with no environment in it, is looked into)
             continue
         for dirpath, dirnames, filenames in os.walk(wt / name):      # an ignored folder is looked INTO: file by file
             links = [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]
@@ -577,6 +577,7 @@ def park_unseen(base, wt, dest, found, force=False):
                 else (os.lstat(wt / i).st_size if os.path.lexists(wt / i) else 0) for i in items)
     if total > PARK_MAX_MB * 1e6:
         if force:
+            found["unparked"] = f"{len(items)} ignored files, {total / 1e6:.0f} MB"      # said, not silently skipped
             return None
         raise FleetError(f"it also holds {total / 1e6:.0f} MB in {len(items)} files that a diff can't carry "
                          f"({', '.join(items[:5])}{' …' if len(items) > 5 else ''}), more than the {PARK_MAX_MB} MB the "
@@ -781,6 +782,59 @@ def _clear_folder(folder):
         os.rmdir(dirpath)
 
 
+LOCK_WAIT = 15              # seconds a keep or undo waits for another one on the same project
+
+
+class _ProjectLock:
+    """One keep or undo at a time per project. Two at once (two windows, the terminal and the Deck) would each
+    check the files, then both write, and the undo records would describe neither result."""
+
+    mutex = threading.RLock()                   # threads of one process (the Deck answers each click on its own)
+
+    def __init__(self, base, wait=None):
+        self.path = FLEET_DIR / project_key(base.root) / "keep.lock"
+        self.wait = LOCK_WAIT if wait is None else wait
+
+    def __enter__(self):
+        self.mutex.acquire()
+        try:
+            return self._take()
+        except BaseException:
+            self.mutex.release()
+            raise
+
+    def _take(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        me = {"pid": os.getpid(), "token": _proc_token(os.getpid()), "heartbeat": time.time()}
+        end = time.time() + self.wait
+        while True:
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(json.dumps(me))
+                return self
+            except FileExistsError:
+                held = _read_json(self.path) or {}
+                if held.get("pid") == me["pid"] or not _runner_alive(dict(held, heartbeat=time.time())):
+                    try:
+                        os.unlink(self.path)    # its holder is gone (or is this very process): take it over
+                    except OSError:
+                        pass
+                    continue
+                if time.time() > end:
+                    raise FleetError(f"another keep or undo is working on this project right now (process {held.get('pid')}). "
+                                     "Try again when it has finished")
+                time.sleep(0.2)
+
+    def __exit__(self, *exc):
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+        self.mutex.release()
+        return False
+
+
 def _put_back(base, undo_dir, manifest, force=()):
     """Reverse a keep (finished or cut off part-way), last write first. A file is restored when it is still
     exactly what the keep left there, or is missing; one already back to what it was counts as restored; anything
@@ -865,6 +919,11 @@ def keep(base, wt, undo_dir, tree=None, note=None):
     """Bring the runner's work into the project. All or nothing: when a file can't be merged, nothing is written.
     Returns {"ok", "applied": [paths], "merged": [paths], "conflicts": [paths], "error"}. `note` is stored with
     the undo record (which runner this was)."""
+    with _ProjectLock(base):
+        return _keep(base, wt, undo_dir, tree, note)
+
+
+def _keep(base, wt, undo_dir, tree, note):
     wt, undo_dir = Path(wt), Path(undo_dir)
     fail = {"ok": False, "applied": [], "merged": [], "conflicts": [], "error": ""}
     left = unfinished_keep(undo_dir)
@@ -987,13 +1046,14 @@ def undo_keep(base, undo_dir):
     """Put back what `keep` replaced. A file edited since the keep is left alone and reported.
     Returns {"ok", "restored": [paths], "skipped": [paths]}."""
     undo_dir = Path(undo_dir)
-    manifest = _read_json(undo_dir / "manifest.json")
-    if not manifest or "files" not in manifest:
-        return {"ok": False, "restored": [], "skipped": []}
-    restored, skipped = _put_back(base, undo_dir, manifest)
-    if not skipped:
-        shutil.rmtree(undo_dir, ignore_errors=True)
-    return {"ok": True, "restored": restored, "skipped": skipped}
+    with _ProjectLock(base):
+        manifest = _read_json(undo_dir / "manifest.json")
+        if not manifest or "files" not in manifest:
+            return {"ok": False, "restored": [], "skipped": []}
+        restored, skipped = _put_back(base, undo_dir, manifest)
+        if not skipped:
+            shutil.rmtree(undo_dir, ignore_errors=True)
+        return {"ok": True, "restored": restored, "skipped": skipped}
 
 
 # --------------------------------------------------------------------------
@@ -1743,6 +1803,8 @@ class Run:
                 tree = result_tree(self.base, wt, left)
                 found = unseen(self.base, wt, tree, self.meta.get("nested") or (), left)
                 extra = park_unseen(self.base, wt, trash / f"{self.id}-{n}.files", found, force=force)
+                if found.get("unparked"):
+                    self.unparked = getattr(self, "unparked", []) + [(n, found["unparked"])]
                 parked = str(trash / f"{self.id}-{n}.patch")
                 if not park(self.base, wt, parked, tree):
                     parked = extra

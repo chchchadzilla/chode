@@ -456,6 +456,9 @@ def drop(run, which="all", force=False):
                 kept.append(p)
         except FleetError as e:
             lines.append(red(f"  ✗ {e}"))
+    for n, what in getattr(run, "unparked", []):
+        lines.append(yellow(f"  runner {n}: {what} were deleted with its copy, not parked (over the trash limit; you said --yes)"))
+    run.unparked = []
     if done:
         lines.insert(0, f"  dropped runner{'s' if len(done) != 1 else ''} {', '.join(map(str, done))}" +
                      (dim(f" — parked for {fleet.TRASH_DAYS} days: {Path(kept[0]).parent}") if kept else dim(" (nothing had been changed)")))

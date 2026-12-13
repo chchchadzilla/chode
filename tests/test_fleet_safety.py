@@ -881,3 +881,70 @@ def test_stop_goes_by_the_state_file_not_by_a_process_that_ended_long_ago(projec
                 p.kill()
             p.wait()
     run.drop_all()
+
+
+# --------------------------------------------------------------------------
+# Third round (my own attack on the second round's fixes)
+# --------------------------------------------------------------------------
+
+def test_one_keep_or_undo_at_a_time_per_project(project, monkeypatch):
+    import threading
+    repo, cfg, app = project
+    seed(repo)
+    base = fleet.snapshot(repo)
+    one, _ = wt_for(base)
+    two, _ = wt_for(base)
+    (one / "app.py").write_text("runner one\n", encoding="utf-8")
+    (two / "sub" / "util.py").write_text("x = 2\n", encoding="utf-8")
+    inside, overlap, real = [], [], fleet._keep
+
+    def slow(*a):
+        inside.append(1)
+        overlap.append(len(inside))
+        time.sleep(0.3)
+        try:
+            return real(*a)
+        finally:
+            inside.pop()
+    monkeypatch.setattr(fleet, "_keep", slow)
+    out = {}
+    ts = [threading.Thread(target=lambda k=k, w=w: out.update({k: fleet.keep(base, w, repo.parent / f"lock-{k}-{repo.name}")}))
+          for k, w in (("a", one), ("b", two))]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert overlap == [1, 1] and out["a"]["ok"] and out["b"]["ok"]    # one after the other, never both inside
+    lock = fleet.FLEET_DIR / fleet.project_key(base.root) / "keep.lock"
+    assert not lock.exists()
+    # another process holds it: wait, then say so, and change nothing
+    monkeypatch.setattr(fleet, "_keep", real)
+    monkeypatch.setattr(fleet, "LOCK_WAIT", 0.5)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        lock.write_text(json.dumps({"pid": other.pid, "token": fleet._proc_token(other.pid)}), encoding="utf-8")
+        with pytest.raises(fleet.FleetError, match="another keep or undo"):
+            fleet.undo_keep(base, repo.parent / f"lock-a-{repo.name}")
+        assert (repo / "app.py").read_text() == "runner one\n"
+    finally:
+        other.kill()
+        other.wait()
+    # its holder died without letting go: the lock is taken over
+    assert fleet.undo_keep(base, repo.parent / f"lock-a-{repo.name}")["restored"] == ["app.py"] and not lock.exists()
+
+
+def test_a_folder_merely_called_venv_is_looked_into_and_a_forced_drop_says_what_it_skipped(project, monkeypatch, capsys):
+    repo, cfg, app = project
+    seed(repo)
+    run = finished_run(repo)
+    wt = run.worktree(1)
+    (wt / "src" / "venv").mkdir(parents=True)                         # a new package that happens to be called venv
+    (wt / "src" / "venv" / "core.py").write_text("real source\n", encoding="utf-8")
+    (wt / ".venv" / "lib").mkdir(parents=True)                        # and a real virtual environment
+    (wt / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    (wt / ".venv" / "lib" / "site.py").write_text("x\n", encoding="utf-8")
+    run._cache.clear()
+    un = run.unseen(1)
+    assert un["files"] == ["src/venv/core.py"] and ".venv/" in un["dirs"]
+    monkeypatch.setattr(fleet, "PARK_MAX_MB", 0.000001)               # everything is "too big" now
+    assert any("NOT dropped" in ln for ln in board.drop(run, "1")) and wt.is_dir()
+    lines = "\n".join(board.drop(run, "1", force=True))
+    assert not wt.exists() and "not parked" in lines and "1 ignored files" in lines       # said, not silently skipped

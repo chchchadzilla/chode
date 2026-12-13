@@ -139,7 +139,7 @@ _GIT_BRANCH_VALUED = ("--sort=", "--format=", "--color=", "--column=", "--merged
                       "--no-contains=", "--points-at=")
 
 
-def _git_only_reads(words):
+def _git_only_reads(words, segment=None):
     """An allow-listed git command is waved through only in a form that cannot write or run anything.
     `git branch` lists; with a name or -d/-D/-m/-f it creates, deletes or moves a branch, so that asks.
     `words` are the real arguments (quotes already removed), so `"--output=x"` is seen for what it is."""
@@ -147,6 +147,9 @@ def _git_only_reads(words):
         return True
     if any(w.split("=", 1)[0] in _GIT_WRITES_OR_RUNS or w.startswith("-O") for w in words[2:]):
         return False
+    if segment is not None and re.search(r"[*?\[]", _QUOTED.sub("", segment)):
+        return False                            # the shell would turn `*` into file names, and a file can be
+                                                # called `--output=x`; quoted (`'*.py'`), git does the matching
     if words[1:2] == ["branch"]:
         names_are_patterns = False
         for w in words[2:]:
@@ -179,7 +182,7 @@ def command_matches_prefix(cmd, prefixes, shell=None):
         if _WRITES_OR_NESTS.search(seg):
             return False
         words = _plain_words(seg, shell)
-        if not words or not _git_only_reads(words):
+        if not words or not _git_only_reads(words, seg):
             return False
         if not any(_allowed_by(seg, words, p) for p in prefixes if p):
             return False
