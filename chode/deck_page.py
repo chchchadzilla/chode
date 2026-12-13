@@ -220,7 +220,7 @@ let runnerView=null;
 function show(view,run,n){S.view=view;if(run!==undefined)S.run=run;if(n!==undefined)S.n=n;document.body.classList.remove('menu');
  for(const v of ['chat','wall','runner','diff'])$('p-'+v).classList.toggle('on',v===view);
  if(view==='runner'){S.off=0;$('p-runner').innerHTML='';runnerView=null;renderRunner();pollRunner()}
- if(view==='diff'){S.diff=null;S.notes=[];renderDiff();loadDiff()}
+ if(view==='diff'){S.diff=null;S.notes=[];S.editing=null;renderDiff();loadDiff()}
  if(view==='wall')renderWall();
  if(S.run&&S.n&&(view==='runner'||view==='diff'))delete S.unread[S.run+'/'+S.n];
  renderRail();dockFor()}
@@ -260,7 +260,7 @@ function renderWall(){const run=curRun(),el=$('p-wall');
  const rs=run.runners.filter(r=>!r.gone);
  el.innerHTML=bannerHtml()+`<div class="head"><h1>${esc(run.kind==='side'?'Side task':'Race')}: ${esc(run.task)}</h1>${run.can_undo?`<button data-undo="${esc(run.id)}">Undo the keep</button>`:''}${rs.length?`<button class="quiet" data-drop="all" data-run="${esc(run.id)}">Drop all</button>`:''}</div>`+
  (rs.length?'<div class="wall">'+rs.map(r=>`<article class="runner ${r.status==='waiting'?'need':''}" aria-label="Runner ${r.n}"><div class="top"><b>${r.n} · ${esc(brain(r))}</b>${pill(r.status)}</div>
-  <div class="meta">${metaLine(r)}</div>${r.status==='waiting'&&r.waiting?`<div class="wants">wants: ${esc(r.waiting.summary)}</div>`:r.status==='failed'?`<div class="wants s-fail">${esc(r.error||'failed')}</div>`:r.status==='lost'?`<div class="wants s-stale">stopped reporting. Was its window closed? Tell it to continue, or drop it.</div>`:`<div class="last">${esc(plain(r.status==='done'?(r.final||'').split('\n')[0]:r.last||''))}</div>`}
+  <div class="meta">${metaLine(r)}</div>${r.status==='waiting'&&r.waiting?`<div class="wants">wants: ${esc(r.waiting.summary)}</div>`:r.status==='failed'?`<div class="wants s-fail">${esc(r.error||'failed')}</div>`:r.status==='lost'?`<div class="wants s-stale">stopped reporting. Was its window closed? Tell it to continue, or drop it.</div>`:`<div class="last">${esc(plain(r.status==='done'?(r.final||'').split('\n')[0]:r.last||''))}</div>`}${r.hidden_note?`<div class="wants">also changed, outside any diff: ${esc(r.hidden_note)}</div>`:''}
   <div class="row">${actions(run,r,'wall')}</div></article>`).join('')+'</div>':`<p class="hint">${run.kept?`Runner ${run.kept} was kept. Its changes are in your project now.`:'This run has been cleared.'}</p>`)}
 function renderRunner(){const run=curRun(),r=curRunner(),el=$('p-runner');if(!run||!r){el.innerHTML='<p class="hint">That runner is gone.</p>';return}
  let head=el.querySelector('.head');if(!head){el.innerHTML=`<div id="rb"></div><div class="head"></div><div id="rt"></div>`;head=el.querySelector('.head');runnerView=new Transcript($('rt'),(id,a)=>post('fleet/answer',{run:S.run,n:S.n,id,answer:a}))}
@@ -270,19 +270,22 @@ async function pollRunner(){if(S.view!=='runner'||!S.run)return;const key=S.run+
  if(d&&d.events&&S.view==='runner'&&key===S.run+'/'+S.n&&runnerView){S.off=d.next;d.events.forEach(e=>runnerView.handle(e))}}
 
 /* ---------- changes + review notes ---------- */
-function parseDiff(text){const files=[];let f=null,o=0,n=0;for(const line of text.split('\n')){
+function parseDiff(text){const files=[];let f=null,o=0,n=0,lo=0,ln=0;for(const line of text.split('\n')){
+  if(lo>0||ln>0){const c=line[0];   /* inside a hunk: the header said how many old and new lines follow */
+   if(c==='+'){f.rows.push({t:'add',n:n++,text:line.slice(1)});ln--}else if(c==='-'){f.rows.push({t:'del',o:o++,text:line.slice(1)});lo--}
+   else if(c==='\\'){}else{f.rows.push({t:'ctx',o:o++,n:n++,text:line.slice(1)});lo--;ln--}continue}
   if(line.startsWith('diff --git ')){f={path:line.replace(/^diff --git a\/.* b\//,''),rows:[]};files.push(f);continue}if(!f)continue;
-  if(line.startsWith('@@')){const m=/@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);o=m?+m[1]:0;n=m?+m[2]:0;f.rows.push({t:'hunk',text:line});continue}
-  if(/^(index |--- |\+\+\+ |new file|deleted file|old mode|new mode|similarity|rename |Binary )/.test(line)){if(line.startsWith('Binary '))f.rows.push({t:'hunk',text:'binary file changed'});continue}
-  if(line.startsWith('+'))f.rows.push({t:'add',n:n++,text:line.slice(1)});else if(line.startsWith('-'))f.rows.push({t:'del',o:o++,text:line.slice(1)});
-  else if(line.startsWith(' '))f.rows.push({t:'ctx',o:o++,n:n++,text:line.slice(1)});else if(line.startsWith('\\'))continue}
+  if(line.startsWith('@@')){const m=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);if(m){o=+m[1];n=+m[3];lo=m[2]===undefined?1:+m[2];ln=m[4]===undefined?1:+m[4]}f.rows.push({t:'hunk',text:line});continue}
+  if(line.startsWith('Binary ')||line.startsWith('GIT binary patch'))f.rows.push({t:'hunk',text:'binary file changed'})}
  return files}
 async function loadDiff(){const run=S.run,n=S.n;const d=await get(`fleet/diff?run=${encodeURIComponent(run)}&n=${n}`).catch(()=>null);if(S.view!=='diff'||run!==S.run||n!==S.n)return;
- S.diff=d&&d.diff!==undefined?{files:parseDiff(d.diff),stat:d.files||[]}:{error:(d&&d.error)||'could not load the changes'};renderDiff()}
+ if(d&&d.diff!==undefined){const files=parseDiff(d.diff),stat=d.files||[];if(files.length===stat.length)files.forEach((f,i)=>{f.path=stat[i].path});   /* the real name, however git had to quote it */
+  S.diff={files,stat}}else S.diff={error:(d&&d.error)||'could not load the changes'};renderDiff()}
 function renderDiff(){const run=curRun(),r=curRunner(),el=$('p-diff');if(!run||!r){el.innerHTML='<p class="hint">That runner is gone.</p>';return}
  let h=bannerHtml()+`<div class="head"><button class="quiet" data-view="runner" data-run="${esc(run.id)}" data-n="${r.n}">← Runner ${r.n}</button><h1>What runner ${r.n} changed</h1>${pill(r.status)}${actions(run,r,'diff')}</div>`;
  if(!S.diff){el.innerHTML=h+'<p class="hint">Loading…</p>';return}if(S.diff.error){el.innerHTML=h+`<div class="err" role="alert"><pre>${esc(S.diff.error)}</pre></div>`;return}
- if(!S.diff.files.length){el.innerHTML=h+'<p class="hint">This runner has not changed anything.</p>';return}
+ if(r.hidden_note)h+=`<p class="hint s-need">Also in its copy, but not in any diff (a keep does not bring these over): ${esc(r.hidden_note)}</p>`;
+ if(!S.diff.files.length){el.innerHTML=h+`<p class="hint">${r.hidden_note?'Nothing else: no change a diff can show.':'This runner has not changed anything.'}</p>`;return}
  h+=`<p class="hint">Click a line number to leave a note. Your notes go back to the runner with the code they point at, so it knows exactly what you mean.</p>`;
  h+='<div class="files">'+S.diff.stat.map((f,i)=>`<button class="quiet" data-jump="f${i}">${esc(f.status)} ${esc(f.path)} <span class="s-done">+${f.added}</span> <span class="s-fail">−${f.deleted}</span></button>`).join('')+'</div>';
  S.diff.files.forEach((f,i)=>{h+=`<table class="diff" id="f${i}"><caption>${esc(f.path)}</caption><tbody>`;f.rows.forEach((row,j)=>{
@@ -326,7 +329,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
 const box=$('box');
 function grow(){box.style.height='44px';box.style.height=Math.min(200,box.scrollHeight)+'px'}
 async function send(kind){const text=box.value.trim();if(!text)return;const r=S.view==='runner'||S.view==='diff'?curRunner():null;
- if(r&&!r.gone&&!kind){box.value='';grow();await act('fleet/tell',{run:S.run,n:S.n,text},'Sent. The runner is back at work.');if(S.view==='diff')show('runner',S.run,S.n);return}
+ if(r&&!r.gone&&!kind){const res=await act('fleet/tell',{run:S.run,n:S.n,text},'Sent. The runner is back at work.');
+  if(res.ok){if(box.value.trim()===text){box.value='';grow()}if(S.view==='diff')show('runner',S.run,S.n)}return}
  box.value='';grow();
  if(kind){askNotify();const res=await post('fleet/start',{task:text,kind}).catch(e=>({ok:false,error:String(e)}));
   if(!res.ok){box.value=text;S.banner={ok:false,text:res.error||'could not start'};show('wall',S.run);return}S.banner=null;await pollFleet();show('wall',res.run);return}
@@ -412,11 +416,12 @@ document.addEventListener('keydown',e=>{const typing=/^(INPUT|TEXTAREA|SELECT)$/
 function handle(ev){if(ev.kind==='busy'){S.busy=ev.on;renderRail();dockFor();return}if(ev.kind==='status'){renderStatus(ev);return}if(ev.kind==='view'){show(ev.view,S.fleet.runs[0]&&S.fleet.runs[0].id);return}
  if(ev.kind==='todos')return;if(ev.kind==='permission'||ev.kind==='question'){say('This session needs you');notify('CHODE needs you',ev.question||`${ev.name||''} ${ev.describe||''}`)}
  chat.handle(ev);if(ev.kind==='permission'||ev.kind==='question'||ev.kind==='resolved')get('state').then(renderStatus).catch(()=>{})}
-get('state').then(s=>{renderStatus(s);(s.transcript||[]).forEach(e=>chat.handle(e));if(!(s.transcript||[]).length)chat.add(`<h1>What should we build?</h1><p>Type it below. <b>Send</b> does it here, asking before it changes anything. <b>Race</b> lets several brains try it at once in their own copies of ${esc(s.project||'your project')}, and you keep the best one.</p>`,'empty')});
+function boot(){get('state').then(s=>{$('dockNote').textContent='';renderStatus(s);(s.transcript||[]).forEach(e=>chat.handle(e));if(!(s.transcript||[]).length)chat.add(`<h1>What should we build?</h1><p>Type it below. <b>Send</b> does it here, asking before it changes anything. <b>Race</b> lets several brains try it at once in their own copies of ${esc(s.project||'your project')}, and you keep the best one.</p>`,'empty')}).catch(()=>{$('dockNote').textContent="Can't reach CHODE. Is it still running in its terminal? Trying again…";setTimeout(boot,1500)})}
+boot();
 const es=new EventSource(api('events'));es.onmessage=e=>{const em=$('chat').querySelector('.empty');const ev=JSON.parse(e.data);if(em&&['user','text_start','notice','permission'].includes(ev.kind))em.remove();handle(ev)};
 es.onerror=()=>{$('dockNote').textContent='reconnecting to CHODE…'};es.onopen=()=>{$('dockNote').textContent=''};
 pollFleet();loadHist();setInterval(()=>pollFleet(),1500);setInterval(()=>{if(S.view==='runner')pollRunner()},1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollFleet();if(S.run&&S.n)delete S.unread[S.run+'/'+S.n]}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollFleet();if((S.view==='runner'||S.view==='diff')&&S.run&&S.n){delete S.unread[S.run+'/'+S.n];renderRail()}}});
 box.focus();
 </script></body></html>
 """

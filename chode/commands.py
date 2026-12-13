@@ -261,10 +261,18 @@ def handle_slash(cmd, ctx):
             try:
                 choice = input(dim("  resume which? (number, empty to cancel) › ")).strip()
                 if choice.isdigit() and 1 <= int(choice) <= len(found):
-                    history.clear()
-                    history.extend(SessionStore.load(found[int(choice) - 1]["path"]))
-                    client.reset_conversation()
-                    print(green(f"resumed session with {len(history)} messages"))
+                    picked = found[int(choice) - 1]["path"]
+                    loaded = SessionStore.load(picked)
+                    if not loaded:
+                        print(red("that session could not be read; you are still in the one you had"))
+                    else:
+                        left = len(history)
+                        ctx.store.switch_to(picked, list(history), model=client.model, provider=client.provider)
+                        history.clear()
+                        history.extend(loaded)
+                        client.reset_conversation()
+                        print(green(f"resumed session with {len(history)} messages") +
+                              (dim("  (the one you were in is saved: /resume lists it)") if left else ""))
             except (EOFError, KeyboardInterrupt):
                 pass
 

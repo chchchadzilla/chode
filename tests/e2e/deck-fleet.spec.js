@@ -63,6 +63,16 @@ const ok = (name, cond, extra) => { out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}
   ok('F1 needs-you card on the wall with the request', (await page.textContent('#p-wall .runner.need')).includes('wants:') && (await page.textContent('#p-wall .runner.need')).includes('echo built'));
   ok('F2 header count', (await page.textContent('#cNeed')) === '1' && (await page.title()).startsWith('(1)'));
   await page.screenshot({ path: shots + '/15-needs-you.png' });
+  // a Tell to a runner that is still busy is refused, and what you typed is still in the box
+  await page.click('#p-wall .runner.need >> text=Open');
+  await page.waitForSelector('#p-runner.on .head');
+  await page.fill('#box', 'please also add a test for it');
+  await page.click('#sendBtn');
+  await page.waitForFunction(() => /still working/.test(document.querySelector('#p-runner .banner')?.textContent || ''), null, { timeout: 15000 });
+  ok('F2b a refused Tell keeps your text', (await page.inputValue('#box')) === 'please also add a test for it', await page.inputValue('#box'));
+  await page.fill('#box', '');
+  await page.click('#p-runner .head >> text=Side task');
+  await page.waitForSelector('#p-wall.on .runner.need');
   await page.click('#p-wall .runner.need [data-ans="y"]');
   await page.waitForFunction(() => /Done/.test(document.querySelector('#p-wall .runner .pill')?.textContent || ''), null, { timeout: 60000 });
   ok('F3 allowed from the wall, runner finished', (await page.textContent('#p-wall')).includes('1 file +1 −0'));
@@ -81,6 +91,10 @@ const ok = (name, cond, extra) => { out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}
   await page.click('#stopBtn');
   await page.waitForFunction(() => /interrupted|stopped/.test(document.getElementById('chat').textContent), null, { timeout: 15000 });
   ok('G1 stop ends the turn quickly', Date.now() - t0 < 8000 && await page.isHidden('#stopBtn'), (Date.now() - t0) + 'ms');
+  // the bare address gives nothing away, and a request that claims another site is turned away
+  const res = await ctx.request.get(new URL('/', url).href, { maxRedirects: 0 });
+  const bare = { s: res.status(), t: await res.text(), u: res.headers()['location'] || '' };
+  ok('G2 the bare address does not lead to the key', bare.s === 404 && !bare.t.includes(url.split('/t/')[1].replace(/\//g, '')) && !bare.u.includes('/t/'), JSON.stringify(bare).slice(0, 120));
 
   // H: palette, help, settings, history, attach
   await page.keyboard.press('Control+k');

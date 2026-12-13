@@ -159,11 +159,20 @@ class Repl:
         self.status_line()
 
     def _repair_history(self):
-        """After an interrupt mid-tool-loop the last assistant message may have unanswered tool calls."""
-        if self.history and self.history[-1]["role"] == "assistant" and self.history[-1].get("tool_calls"):
-            for tc in self.history[-1]["tool_calls"]:
-                self.history.append({"role": "tool", "tool_call_id": tc["id"], "name": tc["name"],
-                                     "content": "(interrupted by user before this ran)"})
+        """After an interrupt mid-tool-loop the last assistant message may have unanswered tool calls — all of
+        them, or (when the stop landed between two tools) only the later ones. Every call gets an answer: a model
+        refuses a conversation in which one is missing."""
+        for i in range(len(self.history) - 1, -1, -1):
+            m = self.history[i]
+            if m["role"] == "assistant":
+                answered = {t.get("tool_call_id") for t in self.history[i + 1:] if t["role"] == "tool"}
+                for tc in m.get("tool_calls") or []:
+                    if tc["id"] not in answered:
+                        self.history.append({"role": "tool", "tool_call_id": tc["id"], "name": tc["name"],
+                                             "content": "(interrupted by user before this ran)"})
+                return
+            if m["role"] != "tool":
+                return
 
     def status_line(self):
         c = self.client

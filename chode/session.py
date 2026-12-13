@@ -85,6 +85,14 @@ class SessionStore:
         except Exception:
             pass
 
+    def switch_to(self, path, current_history, **meta):
+        """Continue a saved session. What was on screen is saved to ITS OWN file first; from here on this store
+        writes to the resumed session's file. (Without this the resumed conversation was written over the file of
+        the one you had just left, which was then gone.)"""
+        self.save(current_history, **meta)
+        self.file = Path(path)
+        self.meta = dict(self.load_meta(path))
+
     @staticmethod
     def list_sessions(cwd=None):
         d = session_dir_for_cwd(cwd)

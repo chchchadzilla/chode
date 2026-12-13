@@ -6,7 +6,9 @@ task of this project on one wall, with their requests, diffs and review notes. T
 the page itself loads nothing from the network.
 """
 import base64
+import builtins
 import contextlib
+import getpass
 import io
 import json
 import queue
@@ -189,6 +191,7 @@ class Deck:
             repl.ui = self.ui
             repl.app.ui = self.ui
             repl.perms.ui = self.ui
+        self.repl.app.stoppable = True      # turns here are stopped by a flag, so waits on the network watch it
         self.inbox = queue.Queue()
         self.busy = False
         self.worker = threading.Thread(target=self._work, daemon=True)
@@ -213,6 +216,7 @@ class Deck:
             self.repl.ui = self._old_ui
             self.repl.app.ui = self._old_ui
             self.repl.perms.ui = self._old_ui
+            self.repl.app.stoppable = False
 
     def _work(self):
         from .commands import handle_slash
@@ -230,12 +234,27 @@ class Deck:
                         self.repl.run_turn(msg)
                 elif kind == "cmd":
                     self.ui.emit("user", text=payload)
-                    buf = io.StringIO()
-                    with contextlib.redirect_stdout(buf):
-                        keep, msg = handle_slash(payload, self.repl)
+                    buf, asked = io.StringIO(), []
+
+                    def no_keyboard(*_a, **_k):     # nobody is sitting at this thread's keyboard: never wait for one
+                        asked.append(1)
+                        raise EOFError("this command asks its questions in the terminal")
+                    real = builtins.input, getpass.getpass
+                    builtins.input = getpass.getpass = no_keyboard
+                    try:
+                        with contextlib.redirect_stdout(buf):
+                            keep, msg = handle_slash(payload, self.repl)
+                    except EOFError:
+                        msg = None
+                    finally:
+                        builtins.input, getpass.getpass = real
                     out = _plain(buf.getvalue())
                     if out:
                         self.ui.emit("notice", text=out, level="plain")
+                    if asked:
+                        name = payload.split()[0]
+                        self.ui.emit("notice", level="warn", text=f"{name} asks questions you answer by typing, so it "
+                                     f"lives in the terminal: run `chode {name[1:]}` there (or type {name} in a terminal session).")
                     if msg:
                         self.repl.run_turn(msg)
                         self.repl.system_ref[0] = build_system_prompt(self.repl.client, self.cfg)
@@ -305,6 +324,8 @@ class Deck:
                 if run.meta.get("check"):
                     board.start_checks(run, run.meta["check"], self.cfg)
                 rows = board.rows_of(run)
+                for r in rows:
+                    r["hidden_note"] = board.hidden_note(r) if not r["gone"] else ""
                 can_undo = (run.dir / "undo" / "manifest.json").exists()
                 if all(r["gone"] for r in rows) and not can_undo:
                     continue
@@ -328,6 +349,8 @@ class Deck:
         self.repl._fleet_seen.add((run.id, "end"))
         with self.fleet_lock:
             self._runs[run.id] = run
+        for ln in board.start_notes(run, run.summaries(with_changes=False)):
+            self.ui.emit("notice", text=_plain(ln), level="warn")
         return run
 
     def resume(self, name):
@@ -339,6 +362,10 @@ class Deck:
         hist = SessionStore.load(path) if path.is_file() else []
         if not hist or self.busy:
             return False
+        if path.resolve() != Path(self.repl.store.file).resolve():
+            # the conversation on screen goes to its own file first; from now on saves go to the resumed one's
+            self.repl.store.switch_to(path, list(self.repl.history), model=self.repl.client.model,
+                                      provider=self.repl.client.provider)
         self.repl.history.clear()
         self.repl.history.extend(hist)
         self.repl.client.reset_conversation()
@@ -368,9 +395,15 @@ def _upload(body):
         return None, f"files up to {UPLOAD_MAX // (1024 * 1024)} MB can be attached"
     d = Path.cwd() / ".chode" / "uploads"
     d.mkdir(parents=True, exist_ok=True)
-    dest = d / f"{time.strftime('%H%M%S')}-{name}"
-    dest.write_bytes(data)
-    return ".chode/uploads/" + dest.name, ""
+    for _ in range(20):                         # two files dropped in the same second never share a name
+        dest = d / f"{time.strftime('%H%M%S')}-{secrets.token_hex(2)}-{name}"
+        try:
+            with open(dest, "xb") as fh:
+                fh.write(data)
+            return ".chode/uploads/" + dest.name, ""
+        except FileExistsError:
+            continue
+    return None, "that file could not be saved"
 
 
 SETTINGS = {"theme": lambda v: v if v in ("magenta", "cyan", "green", "yellow", "blue", "red", "white") else None,
@@ -405,23 +438,41 @@ def make_handler(deck):
             self.end_headers()
             self.wfile.write(data)
 
+        def _stranger(self):
+            """Why this request is not from this computer's own browser on the Deck's own page, or None.
+            The Host must NAME this computer (127.0.0.1 or localhost, on whatever port: an SSH tunnel may map a
+            different one). That stops a web page on another site that has pointed its own name at this port
+            (DNS rebinding). A request that says which page it comes from must come from this same address."""
+            host = (self.headers.get("Host") or "").strip().lower()
+            name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+            if name not in ("127.0.0.1", "localhost", "[::1]"):
+                return "this address is not the Deck's"
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.strip().lower() != "http://" + host:
+                return "requests from other sites are refused"
+            if (self.headers.get("Sec-Fetch-Site") or "none").lower() not in ("same-origin", "none"):
+                return "requests from other sites are refused"
+            return None
+
         def _route(self):
             u = urlparse(self.path)
-            prefix = f"/t/{token}"
             if u.path == "/":
                 return "root", "", {}
-            if not (u.path == prefix or u.path.startswith(prefix + "/")):
+            parts = u.path.split("/", 3)            # "", "t", "<token>", "rest"
+            if len(parts) < 3 or parts[1] != "t" or not secrets.compare_digest(parts[2].encode(), token.encode()):
                 return None, "", {}
-            return "api", u.path[len(prefix):] or "/", {k: v[0] for k, v in parse_qs(u.query).items()}
+            return "api", "/" + (parts[3] if len(parts) > 3 else ""), {k: v[0] for k, v in parse_qs(u.query).items()}
 
         def do_GET(self):
+            why = self._stranger()
+            if why:
+                return self._send(403, {"error": why})
             kind, sub, q = self._route()
             if kind == "root":
-                self.send_response(302)
-                self.send_header("Location", f"/t/{token}/")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
+                # No redirect: the key in the link is what keeps other programs on this computer out, so it is
+                # never handed to whoever merely asks this port.
+                return self._send(404, "This is CHODE's Deck. Open it with the full link CHODE printed in the terminal: "
+                                       "the link carries the key for this session.\n", "text/plain")
             if kind is None:
                 return self._send(404, {"error": "not found"})
             if sub == "/":
@@ -474,10 +525,21 @@ def make_handler(deck):
                 ui.unsubscribe(q)
 
         def do_POST(self):
+            why = self._stranger()
             kind, sub, _q = self._route()
-            if kind != "api":
-                return self._send(404, {"error": "not found"})
-            n = int(self.headers.get("Content-Length") or 0)
+            if why or kind != "api":
+                self.close_connection = True     # the body is not read
+                return self._send(403 if why else 404, {"error": why or "not found"})
+            if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+                self.close_connection = True     # the page always sends JSON; a form on another site cannot
+                return self._send(415, {"error": "send JSON"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                self.close_connection = True
+                return self._send(400, {"error": "bad length"})
             if n > UPLOAD_MAX * 2:
                 self.close_connection = True     # the body is not read: nothing left on this connection may be parsed
                 return self._send(413, {"error": "too large"})
@@ -569,7 +631,7 @@ def make_handler(deck):
                     text = _plain("\n".join(board.keep(run, n)))
                     return {"ok": run.meta.get("kept") == n, "text": text}
                 if act == "drop":
-                    return {"ok": True, "text": _plain("\n".join(board.drop(run, n if n else "all")))}
+                    return {"ok": True, "text": _plain("\n".join(board.drop(run, n if n else "all", force=bool(body.get("force")))))}
                 if act == "undo":
                     return {"ok": True, "text": _plain("\n".join(board.undo(run)))}
                 if act == "stop":
