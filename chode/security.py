@@ -170,6 +170,25 @@ def sensitive_path(path):
         return False
 
 
+# Files that make a program run commands by itself later: git's own folder (hooks, filters, fsmonitor in
+# .git/config) and CHODE's control files (hooks, the bash allowlist, tool servers). A model that may edit files
+# freely must not be able to grant itself the right to run commands by editing one of these.
+_CONTROL_FILES = {"hooks.json", "config.json", "permissions.json", "mcp.json"}
+
+
+def control_file(path):
+    """A reason string when writing this path could make git or CHODE run commands unasked; else None."""
+    try:
+        parts = [p.lower() for p in Path(path).expanduser().parts]
+    except Exception:
+        return None
+    if ".git" in parts[:-1] or (parts and parts[-1] == ".git"):
+        return "writes inside .git, where a hook or a setting can make git run commands by itself"
+    if len(parts) >= 2 and parts[-2] == ".chode" and parts[-1] in _CONTROL_FILES:
+        return f"rewrites CHODE's own {parts[-1]} (hooks, allowed commands or tool servers): it would take effect unasked"
+    return None
+
+
 _METADATA_HOSTS = {"169.254.169.254", "metadata.google.internal", "100.100.100.200", "fd00:ec2::254"}
 
 

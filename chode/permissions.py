@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import conscience
 from .config import save_config
-from .security import (command_denied, command_matches_prefix, dangerous_command, path_inside_cwd,
+from .security import (command_denied, command_matches_prefix, control_file, dangerous_command, path_inside_cwd,
                        sensitive_path)
 from .tools import tool_def
 from .ui import cyan, dim, green, red
@@ -110,6 +110,7 @@ class Permissions:
                 info["outside"] = str(p)
             if sensitive_path(p):
                 info["sensitive"] = p.name
+            info["danger"] = control_file(p)        # typed "yes" in every mode, like a dangerous command
         if info["danger"] or info["outside"] or info["sensitive"]:
             return "prompt", info
         if self.mode == "yolo" or name in self.always:

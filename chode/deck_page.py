@@ -206,7 +206,7 @@ class Transcript{
    (ev.outside?`<div class="notice warn">writes outside the project folder: ${esc(ev.outside)}</div>`:'')+(ev.sensitive?`<div class="notice warn">this file usually holds secrets (${esc(ev.sensitive)})</div>`:'')+
    (dang?`<div class="notice warn">${esc(ev.danger)}</div>`:'')+(ev.diff?`<pre class="diffpre">${diffHtml(ev.diff)}</pre>`:'')+'<div class="row"></div>','card ask'+(dang?' danger':''));
   c.dataset.ask=ev.id;c.dataset.what=`${ev.name} ${ev.describe||''}`.slice(0,160);const row=c.querySelector('.row');const mk=(l,a,cls)=>{const b=document.createElement('button');b.textContent=l;if(cls)b.className=cls;b.onclick=()=>this.answer(ev.id,a);row.appendChild(b);return b};
-  if(dang){mk('Deny','n','primary');mk('Yes, run it','yes','')}else{mk('Allow','y','primary').dataset.allow='1';mk('Always allow this tool','a','');if(ev.can_prefix)mk(`Always allow "${ev.prefix_word}…"`,'p','');mk('Deny','n','')}}
+  if(dang){mk('Deny','n','primary');mk('Yes, do it','yes','')}else{mk('Allow','y','primary').dataset.allow='1';mk('Always allow this tool','a','');if(ev.can_prefix)mk(`Always allow "${ev.prefix_word}…"`,'p','');mk('Deny','n','')}}
  ask(ev){this.cur=null;this.work=null;const c=this.add(`<h3>CHODE asks</h3><div>${esc(ev.question)}</div><div class="row"><input aria-label="Your answer"><button class="primary">Answer</button></div>`,'card ask');c.dataset.ask=ev.id;c.dataset.q='1';
   const inp=c.querySelector('input'),go=()=>this.answer(ev.id,inp.value);c.querySelector('button').onclick=go;inp.onkeydown=e=>{if(e.key==='Enter')go()}}
 }

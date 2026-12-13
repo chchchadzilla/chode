@@ -36,4 +36,4 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 - Not tested on a real Windows machine: the new installer steps (winget, python.org, shortcuts) and what happens to runners when the terminal closes.
 - Races were run for real on a Claude subscription only, not yet on Codex or Gemini.
 
-188 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+189 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.

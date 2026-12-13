@@ -68,10 +68,13 @@ designed out. Each bullet below says which.
   a failure to read them is shown and never treated as empty, and a copy whose changes cannot be parked is never
   removed.
 - **An edit made in the same second as a checkout could be missed** by change detection (git's stat cache).
+- **A model allowed to edit files could grant itself the right to run commands** by writing into `.git/` (a hook,
+  a filter) or into CHODE's own `.chode/hooks.json`, `permissions.json`, `config.json` or `mcp.json`. Those
+  writes now need a typed `yes` in every mode, like a dangerous command.
 - The Deck: an oversized upload left its body on the connection; markdown links now open with `noreferrer`.
 
 ### Notes
-- Verified here: 188 tests; the Deck driven in headless Chromium (race, review notes, keep, undo, stop,
+- Verified here: 189 tests; the Deck driven in headless Chromium (race, review notes, keep, undo, stop,
   phone layout); a real two-runner race on a Claude subscription; `install.sh` and `install.ps1` run with stand-in
   commands under sh and PowerShell 7.
 - Not verified: anything on a real Windows machine (winget, the python.org installer, shortcut creation, Windows
