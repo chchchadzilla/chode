@@ -66,6 +66,9 @@ designed out. Each bullet below says which.
   locked system Python on Debian, Ubuntu or Homebrew; a Python without pip; inside a virtual environment) makes
   a private environment instead of printing pip's error.
 - **A permission card in the Deck waits for you** for a whole day. It used to be denied after 15 minutes.
+- **A switch off this computer says so.** When the lifeline moves a session from a model on your computer to a
+  brain that is not, the notice now says that what you send goes there, and how to forbid it
+  (`/config fallbacks false`).
 - The README's start section is three steps and says "press Enter": the first run needs no setup.
 
 ### Fixed

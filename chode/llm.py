@@ -270,10 +270,13 @@ class LLMClient:
             self.cfg["_fallback_from"] = self.provider
             self.cfg["_fallback_model"] = self.cfg.get("model", "")
         why = f"{reason.kind}: {str(reason)[:120]}" if reason is not None else "unusable"
+        from .lifeline import leaving_note
+        leaving = leaving_note(self.cfg, self.provider, provider)
         self.cfg["provider"], self.cfg["model"] = provider, model or ""
         self._plan = None
         self._notify(f"{self.switched_from[0] if self.switched_from else '?'} failed ({why}) → falling back to "
-                     f"{provider}{(' / ' + model) if model else ''}" + (f"\n  → {reason.hint}" if reason is not None and reason.hint else ""))
+                     f"{provider}{(' / ' + model) if model else ''}" + (f"\n  → {reason.hint}" if reason is not None and reason.hint else "")
+                     + leaving)
 
     def _remember_good(self):
         key = (self.provider, self.cfg.get("model", ""))

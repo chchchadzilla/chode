@@ -81,6 +81,17 @@ def test_provider_fallback_ladder(project, mock_llm):
         assert out["content"] == "hello from the fallback"
         assert client.provider == "lmstudio" and client.switched_from == ("local", "")
         assert any("falling back to lmstudio" in n for n in notes)
+        assert not any("not on this computer" in n for n in notes)       # one local server to another: nothing left
+        # a switch that takes the session OFF this computer says so, in the same breath
+        from chode import lifeline
+        assert lifeline.leaving_note(cfg, "local", "lmstudio") == "" and lifeline.leaving_note(cfg, "openai", "groq") == ""
+        assert "openai is not on this computer" in lifeline.leaving_note(cfg, "local", "openai")
+        assert "not on this computer" in lifeline.leaving_note(cfg, "lmstudio", "claude-plan")
+        remote = dict(cfg, base_urls=dict(cfg["base_urls"], ollama="http://192.168.1.9:11434/v1"))
+        assert lifeline.leaving_note(remote, "ollama", "openai") == ""   # it was never on this computer to begin with
+        client._switch("pollinations", "")
+        assert "pollinations is not on this computer" in notes[-1] and "fallbacks false" in notes[-1]
+        client._switch("lmstudio", "")                                   # put the session back for the checks below
         from chode.config import save_config, load_config
         save_config(cfg)
         assert load_config(tmp)["provider"] == "local"        # a session fallback never becomes the default silently

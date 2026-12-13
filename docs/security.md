@@ -65,7 +65,9 @@ from the live config, and `tests/test_board.py` holds every host name in the sou
 address cannot appear without failing a test.
 
 "This computer" in that list is decided by the address, never by a provider's name: `ollama` or `local` pointed
-at another machine is shown as *not this computer*.
+at another machine is shown as *not this computer*. If a model on your computer stops answering and the
+lifeline moves the session to a brain that is not on it, the notice says so; `/config fallbacks false` forbids
+the move.
 
 A race or side task uses one brain per runner: the one you are on, then the others you set up. It never adds
 the free community model on its own, and a runner never switches brains (if its brain fails, the runner
