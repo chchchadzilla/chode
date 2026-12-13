@@ -214,6 +214,8 @@ def table(run, rows=None, width=None):
     brain_w = min(30, max([len(brain_label(r["provider"], r["model"])) for r in rows] + [8]))
     for r in rows:
         files = f"{r['files']} file{'' if r['files'] == 1 else 's'} +{r['added']} −{r['deleted']}" if r["files"] else "no changes"
+        if not r["files"] and r.get("hidden"):
+            files = "only ignored files"        # it did something, just nothing a diff can show (see hidden_note)
         if r.get("unread"):
             files = "changes unreadable"
         if r["gone"]:
@@ -362,6 +364,17 @@ def run_stop(run, n=None):
 # Results, keep, drop
 # --------------------------------------------------------------------------
 
+def hidden_note(r):
+    """One sentence about what a runner left that its diff can't show, or ''."""
+    un = r.get("unseen") or {}
+    bits = []
+    if un.get("files"):
+        bits.append("files your ignore rules hide: " + ", ".join(un["files"][:6]) + (" …" if len(un["files"]) > 6 else ""))
+    if un.get("repos"):
+        bits.append("folders that are git repositories of their own: " + ", ".join(un["repos"][:4]))
+    return "; ".join(bits)
+
+
 def results(run, rows=None):
     """What each runner said it did, under the table."""
     rows = rows if rows is not None else rows_of(run)
@@ -373,6 +386,9 @@ def results(run, rows=None):
         if said:
             out.append(f"  {bold(str(r['n']))} {dim(brain_label(r['provider'], r['model']))}")
             out += ["     " + ln[:term_width() - 6] for ln in said]
+        if hidden_note(r) and not r["gone"]:
+            out.append(yellow(f"     runner {r['n']} also changed things a diff can't show — {hidden_note(r)}"))
+            out.append(dim(f"     a keep does not bring those over. They are in {run.worktree(r['n'])}"))
         if r.get("check") and r["check"]["code"] != 0:
             tail = [ln for ln in r["check"]["tail"].strip().splitlines() if ln.strip()][-3:]
             out += [red(f"     check failed: {r['check']['cmd']}")] + ["       " + ln[:term_width() - 8] for ln in tail]
@@ -403,14 +419,22 @@ def keep(run, n):
         lines.append(f"    merged with your own edits: {', '.join(r['merged'][:6])}")
     if not changed:
         lines[0] = dim(f"  runner {n} changed nothing that isn't already in your files")
+    try:
+        left = hidden_note({"unseen": run.unseen(n)})
+    except FleetError:
+        left = ""
     parked = [p for p in run.drop_all() if p]
     lines.append(dim("    undo: /runs undo" + (f"   ·   the runners' full diffs are parked for {fleet.TRASH_DAYS} days in {Path(parked[0]).parent}" if parked else "")))
+    if left:
+        lines.append(yellow(f"    NOT brought over — {left}"))
+        lines.append(dim(f"    they are parked with the diffs: {run.dir.parent / 'trash' / f'{run.id}-{n}.files'}"))
     lines += [yellow(f"    {why}") for _n, why in getattr(run, "undropped", [])]
     return lines
 
 
-def drop(run, which="all"):
+def drop(run, which="all", force=False):
     if which == "all":
+        run.clear_orphans()
         ns = [n for n in run.numbers() if run.worktree(n)]
     else:
         ns = [int(which)] if str(which).isdigit() and int(which) in run.numbers() else []
@@ -421,7 +445,7 @@ def drop(run, which="all"):
     done, kept, lines = [], [], []
     for n in ns:
         try:
-            p = run.drop(n)
+            p = run.drop(n, force=force)
             done.append(n)
             if p:
                 kept.append(p)
@@ -468,11 +492,15 @@ def decide(run, cfg=None, check=None):
         print(ln)
     ok = [r["n"] for r in rows if r["files"] and not r["gone"]]
     blind = [r for r in rows if r.get("unread") and not r["gone"]]
+    hidden = [r for r in rows if r.get("hidden") and not r["gone"]]
     for r in blind:
         print(red(f"  ✗ runner {r['n']}: could not read what it changed ({r['unread']})"))
         print(dim(f"    its copy is untouched: {run.worktree(r['n'])}"))
     if not ok:
-        if blind:               # never clear away a copy whose contents could not be read
+        if blind or hidden:     # never clear away a copy that could not be read, or that holds work a diff can't show
+            if hidden:
+                print(dim("  nothing a keep could bring over. The copies above stay until you say: "
+                          "chode runs drop all   (parks those files in the trash first)"))
             return None
         print(dim("  no runner changed anything, so there is nothing to keep.") if all(r["status"] != "failed" for r in rows)
               else dim("  nothing to keep. `chode why` explains a failed brain."))
@@ -575,6 +603,8 @@ def print_runs(cwd=None):
         extra = []
         if o["kept"]:
             extra.append(f"runner {o['kept']} was kept" + (" — /runs undo puts your files back" if o["can_undo"] else ""))
+        elif fleet.unfinished_keep(run.dir / "undo"):
+            extra.append("a keep was cut off part-way — /runs undo puts your files back the way they were")
         if o["disk"]:
             extra.append(f"copies use {_mb(o['disk'])}")
         if extra:
@@ -631,6 +661,22 @@ def split_task(text):
     return text.strip(), opt
 
 
+def start_notes(run, rows):
+    """Things worth knowing before the runners get going (also shown by the Deck)."""
+    out = []
+    shared = sorted({r["provider"] for r in rows if r["provider"] in COMMUNITY})
+    if shared:
+        out.append(yellow(f"     heads-up: {', '.join(shared)} is the free community model, run by volunteers. The task and the files "
+                          "a runner reads go to that public service. `chode fix` sets up a brain of your own."))
+    nested = run.meta.get("nested") or []
+    if nested:
+        out.append(yellow(f"     heads-up: {', '.join(nested[:4])}{' …' if len(nested) > 4 else ''} "
+                          f"{'is a git repository' if len(nested) == 1 else 'are git repositories'} of "
+                          f"{'its' if len(nested) == 1 else 'their'} own, so runners get "
+                          f"{'it' if len(nested) == 1 else 'them'} as an empty folder and can't change what's inside."))
+    return out
+
+
 def cmd_race(cfg, argv, kind="race", overrides=None, interactive=None):
     """`chode race …` / `chode side …`. Returns the Run, or None when it could not start."""
     words, opt = _flags(argv)
@@ -649,6 +695,8 @@ def cmd_race(cfg, argv, kind="race", overrides=None, interactive=None):
         print(f"  🥫 {'side task' if kind == 'side' else 'race'} {bold(run.id)}: {len(rows)} runner{'' if len(rows) == 1 else 's'} ({who}), each in its own copy of {run.base.root.name}")
         if len(paid) > 1:
             print(dim(f"     {len(paid)} of them use a paid API key, so this costs about {len(paid)}× one run"))
+        for ln in start_notes(run, rows):
+            print(ln)
     if kind == "side" or opt.get("no_wait"):
         if not opt.get("json"):
             print(dim("     it works in the background. Look any time: /runs   (or `chode runs`)"))
@@ -674,12 +722,16 @@ def cmd_runs(cfg, argv, cwd=None):
             print_runs(cwd)
         return
     if sub == "trash":
-        files = sorted(fleet.runs_home(cwd).glob("trash/*.patch"), key=lambda f: f.stat().st_mtime, reverse=True)
+        home = fleet.runs_home(cwd)
+        files = sorted(list(home.glob("trash/*.patch")) + list(home.glob("trash/*.files")), key=lambda f: f.stat().st_mtime, reverse=True)
         if not files:
             print(dim("  the trash is empty"))
         for f in files[:30]:
             age = (time.time() - f.stat().st_mtime) / 86400
-            print(f"  {f.name:<28} {_mb(f.stat().st_size):>8}   {age:.0f}d old   {dim('bring it back: git apply ' + str(f))}")
+            if f.is_dir():
+                print(f"  {f.name:<28} {_mb(fleet.folder_size(f)):>8}   {age:.0f}d old   {dim('ignored files a diff could not carry: copy them back from ' + str(f))}")
+            else:
+                print(f"  {f.name:<28} {_mb(f.stat().st_size):>8}   {age:.0f}d old   {dim('bring it back: git apply ' + str(f))}")
         return
     if sub == "clean":
         todo = [(r, n) for r in fleet.list_runs(cwd) for n in r.numbers() if r.worktree(n) and r.state(n)["status"] not in LIVE]
@@ -693,9 +745,15 @@ def cmd_runs(cfg, argv, cwd=None):
             if not sys.stdin.isatty() or not yesno(f"remove these {len(todo)} copies? (each diff is parked in the trash first)", True):
                 print(dim("  left as they are (add --yes to skip this question)"))
                 return
-        for r, n in todo:
-            r.drop(n)
-        print(green(f"  ✓ removed {len(todo)} copies; their diffs are parked for {fleet.TRASH_DAYS} days (chode runs trash)"))
+        done = 0
+        for r, n in todo:                       # one that can't be parked must not stop the rest
+            try:
+                r.drop(n)
+                done += 1
+            except (FleetError, OSError) as e:
+                print(red(f"  ✗ {e}"))
+        if done:
+            print(green(f"  ✓ removed {done} cop{'y' if done == 1 else 'ies'}; what {'it' if done == 1 else 'they'} changed is parked for {fleet.TRASH_DAYS} days (chode runs trash)"))
         return
     run = fleet.find_run(cwd, opt.get("run"))
     if not run:
@@ -720,7 +778,7 @@ def cmd_runs(cfg, argv, cwd=None):
         for ln in keep(run, int(arg)):
             print(ln)
     elif sub == "drop":
-        for ln in drop(run, arg or "all"):
+        for ln in drop(run, arg or "all", force=bool(opt.get("yes"))):
             print(ln)
     elif sub == "undo":
         for ln in undo(run):

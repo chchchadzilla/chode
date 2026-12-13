@@ -1,6 +1,7 @@
 """The parts of the fleet a person sees: who gets picked to run, the board, keep/drop/undo wording, `chode runs`,
 session search, and the trust commands (`privacy`, `uninstall`)."""
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -116,7 +117,7 @@ def test_runs_clean_lists_first_and_never_touches_a_working_runner(project, caps
     fleet._write_json(run.dir / "2" / "state.json", {"status": "working", "started": time.time(), "heartbeat": time.time()})
     board.cmd_runs(cfg, ["clean", "--yes"], cwd=repo)
     out = capsys.readouterr().out
-    assert "runner 1: Done" in out and "removed 1 copies" in out
+    assert "runner 1: Done" in out and "removed 1 copy" in out
     assert run.worktree(1) is None and run.worktree(2) is not None
     board.cmd_runs(cfg, ["--json"], cwd=repo)
     data = json.loads(capsys.readouterr().out)
@@ -196,6 +197,20 @@ def test_privacy_is_worked_out_from_the_config_not_written_by_hand(project, monk
     assert "nothing leaves it" in text and "fallbacks are off" in text and "redaction is OFF" in text and "api.groq.com" not in text
     cfg["provider"] = "claude-plan"
     assert "`claude` program on this computer" in privacy.report(cfg)
+    # "this computer" is decided by the ADDRESS, never by the provider's name
+    for url, local in (("http://localhost:11434/v1", True), ("http://127.0.0.1:1234/v1", True), ("http://127.8.9.1/v1", True),
+                       ("http://[::1]:8080/v1", True), ("http://192.168.1.50:11434/v1", False), ("https://ollama.example.com/v1", False),
+                       ("http://10.0.0.7:8000/v1", False), ("http://localhost.evil.example/v1", False)):
+        assert privacy.on_this_computer(url) is local, url
+    cfg.update(provider="ollama")
+    cfg["base_urls"] = {"ollama": "http://192.168.1.50:11434/v1", "local": "https://llm.example.com/v1"}
+    text = privacy.report(cfg)
+    brain = next(ln for ln in text.splitlines() if "192.168.1.50" in ln)
+    assert "NOT this computer" in brain and "on your network" in brain and "nothing leaves it" not in brain
+    only_here = text.split("looked for on this computer only")[1].split("\n")[1]
+    assert "192.168.1.50" not in only_here and "llm.example.com" not in only_here and "localhost:1234" in only_here
+    assert "llm.example.com" in text.split("your config points there")[1].split("\n")[1]
+    assert "never switches brains" in text and "never a brain you didn't set up" not in text
 
 
 # Pages CHODE only ever *shows* or opens in your browser when you ask for help (where to get a key, a model list…).
@@ -228,15 +243,81 @@ def test_uninstall_removes_what_the_installer_made_and_asks_before_your_data(pro
     home = tmp_path / "chodehome"
     home.mkdir()
     monkeypatch.setattr(privacy, "CONFIG_DIR", home)
-    link, other = tmp_path / "CHODE.lnk", tmp_path / "important.docx"
+    link, other, another = tmp_path / "CHODE.lnk", tmp_path / "important.docx", tmp_path / "Taxes 2026.lnk"
     link.write_text("x", encoding="utf-8")
     other.write_text("not ours", encoding="utf-8")
+    another.write_text("a shortcut, but not CHODE's", encoding="utf-8")
     (home / "config.json").write_text("{}", encoding="utf-8")
-    (home / "installed.json").write_text(json.dumps({"shortcuts": [str(link), str(other), 5], "projects_dir": str(tmp_path / "Documents")}), encoding="utf-8")
+    (home / "installed.json").write_text(json.dumps({"shortcuts": [str(link), str(other), str(another), 5], "projects_dir": str(tmp_path / "Documents")}), encoding="utf-8")
     said = []
     done = privacy.uninstall(cfg, ["--yes"], out=said.append)
-    assert not link.exists() and other.exists()                      # only shortcut files, never whatever the list names
+    assert not link.exists() and other.exists() and another.exists()   # only CHODE's own shortcut, never whatever the list names
     assert home.exists() and any("removed the shortcut" in d for d in done) and any("stays" in s for s in said)
     assert any("pip uninstall" in s or "delete the folder" in s for s in said)
     done = privacy.uninstall(cfg, ["--yes", "--delete-data"], out=said.append)
     assert not home.exists() and any("deleted" in d for d in done)
+
+
+def test_uninstall_deletes_only_chodes_own_files_wherever_its_home_is(project, monkeypatch, tmp_path):
+    repo, cfg, app = project
+    # CHODE_HOME pointed at a folder that holds other things too (a synced folder, say)
+    shared = tmp_path / "Dropbox"
+    (shared / "sessions").mkdir(parents=True)
+    (shared / "sessions" / "a.json").write_text("{}", encoding="utf-8")
+    (shared / "config.json").write_text("{}", encoding="utf-8")
+    (shared / "config.json.broken-1").write_text("{", encoding="utf-8")
+    (shared / "Family photos").mkdir()
+    (shared / "Family photos" / "one.jpg").write_bytes(b"jpg")
+    (shared / "thesis.docx").write_text("mine", encoding="utf-8")
+    monkeypatch.setattr(privacy, "CONFIG_DIR", shared)
+    said = []
+    done = privacy.uninstall(cfg, ["--yes", "--delete-data"], out=said.append)
+    assert sorted(p.name for p in shared.iterdir()) == ["Family photos", "thesis.docx"]
+    assert (shared / "Family photos" / "one.jpg").read_bytes() == b"jpg"
+    assert any("deleted CHODE's files" in d for d in done) and any("left alone" in s and "thesis.docx" in s for s in said)
+    # ~/.chode is a link to a folder on another disk: the files go, the link goes, and it says so truthfully
+    real, link = tmp_path / "bigdisk" / "chode-data", tmp_path / "dot-chode"
+    (real / "memory").mkdir(parents=True)
+    (real / "config.json").write_text("{}", encoding="utf-8")
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        return                                                       # Windows without the right to make links
+    monkeypatch.setattr(privacy, "CONFIG_DIR", link)
+    done = privacy.uninstall(cfg, ["--yes", "--delete-data"], out=said.append)
+    assert not real.exists() and not link.is_symlink()
+    assert any("deleted" in d and "chode-data" in d and "most of" not in d for d in done)
+
+
+def test_the_removal_command_matches_how_chode_was_installed(monkeypatch, tmp_path):
+    import sys
+    from importlib import metadata
+
+    class Dist:
+        def locate_file(self, name):
+            return Path(privacy.__file__).resolve().parent
+    monkeypatch.setattr(metadata, "distribution", lambda name: Dist())
+    # 1. the private environment install.sh makes on a system whose Python is locked
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    venv = tmp_path / "share" / "chode" / "venv"
+    venv.mkdir(parents=True)
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    monkeypatch.setattr(sys, "base_prefix", "/usr")
+    kind, cmd = privacy.how_installed()
+    if os.name != "nt":
+        assert kind == "own" and cmd.startswith("rm -rf") and str(venv.parent) in cmd and "pip uninstall" not in cmd
+    # 2. somebody's own virtual environment: that environment's Python, not whatever `python3` happens to be
+    other = tmp_path / "proj" / ".venv"
+    other.mkdir(parents=True)
+    monkeypatch.setattr(sys, "prefix", str(other))
+    monkeypatch.setattr(sys, "executable", str(other / "bin" / "python"))
+    monkeypatch.setattr(privacy.shutil, "which", lambda name: "/usr/bin/" + name)
+    kind, cmd = privacy.how_installed()
+    assert kind == "venv" and str(other / "bin" / "python") in cmd and cmd.endswith("-m pip uninstall -y chode")
+    # 3. a plain install: the short name, when the short name really is this Python
+    monkeypatch.setattr(sys, "prefix", "/usr")
+    monkeypatch.setattr(privacy, "_same_file", lambda a, b: a == "/usr/bin/python3")
+    assert privacy.how_installed() == ("pip", "python3 -m pip uninstall -y chode")
+    # 4. not a package at all
+    monkeypatch.setattr(metadata, "distribution", lambda name: (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
+    assert privacy.how_installed()[0] == "checkout"

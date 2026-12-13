@@ -387,6 +387,9 @@ def run_shell(command, timeout):
         while True:
             try:                                # short slices, so a stop request is noticed while it runs
                 out, err = proc.communicate(timeout=max(0.05, min(0.5, deadline - time.time())))
+                if not IS_WIN and os.environ.get("CHODE_FLEET_RUNNER"):
+                    from . import fleet
+                    fleet.note_leftovers(proc.pid)      # e.g. `npm run dev > /dev/null &`: ended when the runner ends
                 return ShellResult(out, err, proc.returncode)
             except subprocess.TimeoutExpired:
                 if time.time() >= deadline:
@@ -513,8 +516,10 @@ def tool_web_fetch(args):
     if why:
         return f"Error: refused to fetch {url}: {why}"
     try:
-        r = requests.get(url, timeout=25, headers={"User-Agent": f"chode/{VERSION} (+https://github.com/chchchadzilla/chode)"},
-                         allow_redirects=True)
+        from . import state as _state
+        r = _state.interruptible(lambda: requests.get(
+            url, timeout=25, headers={"User-Agent": f"chode/{VERSION} (+https://github.com/chchchadzilla/chode)"},
+            allow_redirects=True))
     except Exception as e:
         return f"Error fetching {url}: {e}"
     ctype = r.headers.get("Content-Type", "")
