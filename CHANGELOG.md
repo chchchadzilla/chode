@@ -3,7 +3,12 @@
 All notable changes to CHODE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [2.0.2] - 2026-12-14
+
+### Changed
+- **A new mark.** A "C" in the two CHODE colours with a prompt chevron inside, drawn as plain shapes with no
+  font, so it looks the same on every computer. It is the app icon, the banner, and now sits next to the name
+  in the Deck's header.
 
 ### Fixed
 - **`chode race --help` started a race.** The word `--help` was taken as the task, so the project was copied,
