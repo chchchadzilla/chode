@@ -7,17 +7,19 @@ from .config import PROVIDERS, resolve_model
 from .paths import CONFIG_FILE, IS_WIN
 from .ui import FONT_H, accent, accent_bold, bold, dim, greeting, quip, static_banner, yellow
 
+# Every icon here is one character that terminals draw two columns wide. An icon that is narrower (🖥, 🎚) or that
+# needs a second, invisible character to become a picture (❤️) pulls its row one column to the left.
 MENU_ITEMS = [
     ("🚀", "Start coding",        "jump into the chat",                                   "start"),
     ("⏪", "Resume last session", "pick up where you left off",                           "resume"),
-    ("🖥", "Open the Deck (GUI)",  "the same brain, in your browser",                      "gui"),
+    ("💻", "Open the Deck (GUI)",  "the same brain, in your browser",                      "gui"),
     ("🧙", "Setup",               "provider · plan · key · model · vibes",                "setup"),
-    ("🎚", "Tuning",              "temperature · top_p · top_k — per provider or per model", "sampling"),
+    ("🔧", "Tuning",              "temperature · top_p · top_k — per provider or per model", "sampling"),
     ("🥤", "Import (the gulp)",   "pull skills/rules/MCP from Claude Code, Cursor, Codex, VS Code… (+ other drives)", "import"),
     ("💳", "Plans",               "ride the subscription you already pay for",            "plans"),
     ("📐", "ORDER",               "audit & scaffold this repo",                           "order"),
     ("🩺", "Doctor",              "audit your environment & config",                      "doctor"),
-    ("❤️", "Health check",        "live ping: endpoint · model · MCP",                    "health"),
+    ("💓", "Health check",        "live ping: endpoint · model · MCP",                    "health"),
     ("🎓", "Skills",              "see what CHODE knows",                                 "skills"),
     ("👋", "Quit",                "later, legend",                                        "quit"),
 ]

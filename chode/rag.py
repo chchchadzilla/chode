@@ -38,6 +38,9 @@ def _is_text_file(p):
     return p.suffix.lower() in TEXT_EXT or p.name in TEXT_NAMES
 
 
+WALK_LOOK_MAX = 60000
+
+
 def list_source_files(cwd, max_files=4000):
     cwd = Path(cwd)
     files = []
@@ -55,13 +58,17 @@ def list_source_files(cwd, max_files=4000):
         except Exception:
             files = []
     if not files:
+        looked = 0
         for dirpath, dirnames, filenames in os.walk(cwd):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
             for fn in filenames:
                 p = Path(dirpath) / fn
                 if _is_text_file(p):
                     files.append(p)
-            if len(files) > max_files * 2:
+            looked += len(filenames)
+            # the second limit is for a folder that is not a project at all (a home folder, a drive): mostly
+            # pictures and programs, so the first limit is never reached and the walk would visit everything
+            if len(files) > max_files * 2 or looked > WALK_LOOK_MAX:
                 break
     # prefer source over docs/config when we must cut
     def prio(p):

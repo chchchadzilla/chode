@@ -11,9 +11,11 @@ import contextlib
 import getpass
 import io
 import json
+import os
 import queue
 import re
 import secrets
+import sys
 import threading
 import time
 import webbrowser
@@ -194,22 +196,56 @@ class Deck:
         self.repl.app.stoppable = True      # turns here are stopped by a flag, so waits on the network watch it
         self.inbox = queue.Queue()
         self.busy = False
+        self.ready = threading.Event()      # set once start-up (provider check, MCP, backup) is over
+        self._boot_on_worker = False
         self.worker = threading.Thread(target=self._work, daemon=True)
         self.fleet_lock = threading.Lock()
         self._runs = {}             # run id -> fleet.Run (kept, so "what changed" is only recomputed when a runner moved)
         self._fleet_home = None
 
-    def start(self):
-        if self.owned:
+    def start(self, wait=True):
+        """Start the session. With wait=False the slow part of start-up (checking the provider, starting MCP
+        servers, the auto-backup) runs on the worker, so the page can open at once; messages sent meanwhile queue
+        behind it."""
+        if self.owned and wait:
             self.repl.boot(quiet=True)
+        self._boot_on_worker = self.owned and not wait
+        if not self._boot_on_worker:
+            self.ready.set()
         self.worker.start()
+
+    def _boot(self):
+        self.busy = True
+        self.ui.emit("busy", on=True)
+        slow = threading.Timer(1.5, lambda: self.ready.is_set() or self.ui.emit(
+            "notice", level="dim", text="Warming up: checking your model and connecting tools. "
+                                         "You can type now; your message is sent the moment this is done."))
+        slow.daemon = True
+        slow.start()
+        try:
+            self.repl.boot(quiet=True)
+        except Exception as e:
+            self.ui.emit("notice", text=f"start-up problem: {e}", level="error")
+        finally:
+            self.ready.set()
+            slow.cancel()
+            self.busy = False
+            self.ui.emit("busy", on=False)
+            self.ui.emit("status", **self.state_summary())
+
+    def _save(self):
+        self.repl.store.save(self.repl.history, model=self.repl.client.model, provider=self.repl.client.provider)
 
     def stop(self):
         if self.owned:
             try:
+                self._save()                # first, and local: whatever the slower goodbyes below do, the session is kept
+            except Exception:
+                pass
+            try:
                 self.repl.wrap_up()
             finally:
-                self.repl.store.save(self.repl.history, model=self.repl.client.model, provider=self.repl.client.provider)
+                self._save()
                 if self.repl.app.mcp:
                     self.repl.app.mcp.stop_all()
         else:
@@ -221,6 +257,8 @@ class Deck:
     def _work(self):
         from .commands import handle_slash
         from .agent import build_system_prompt
+        if self._boot_on_worker:
+            self._boot()
         while True:
             kind, payload = self.inbox.get()
             self.busy = True
@@ -649,7 +687,94 @@ def make_handler(deck):
     return H
 
 
+class _Keys:
+    """The keyboard of the terminal the Deck was started from, read one key at a time and never for long. The window
+    that runs the Deck then answers when it is typed into, and Ctrl-C gets through on Windows, where one long wait
+    would swallow it until the wait ended."""
+
+    def __init__(self):
+        self.mode = None
+        try:
+            if not (sys.stdin and sys.stdin.isatty() and sys.stdout.isatty()):
+                return
+            if os.name == "nt":
+                import msvcrt  # noqa: F401
+                self.mode = "win"
+            else:
+                import termios
+                import tty
+                self._fd = sys.stdin.fileno()
+                self._old = termios.tcgetattr(self._fd)
+                tty.setcbreak(self._fd)         # a key at a time, no Enter needed; Ctrl-C still interrupts
+                self.mode = "posix"
+        except Exception:
+            self.mode = None
+
+    def read(self, timeout=0.25):
+        """One key, or "" when none came within `timeout` seconds."""
+        if self.mode == "win":
+            import msvcrt
+            end = time.time() + timeout
+            while time.time() < end:
+                if msvcrt.kbhit():
+                    ch = msvcrt.getwch()
+                    if ch in ("\x00", "\xe0"):          # an arrow or function key: it comes as two, and means nothing here
+                        msvcrt.getwch()
+                        return ""
+                    if ch == "\x03":
+                        raise KeyboardInterrupt
+                    return ch
+                time.sleep(0.05)
+            return ""
+        if self.mode == "posix":
+            import select
+            try:
+                if select.select([self._fd], [], [], timeout)[0]:
+                    data = os.read(self._fd, 64)
+                    if not data:                         # the keyboard went away (the terminal closed)
+                        self.mode = None
+                        return ""
+                    return data.decode("utf-8", "ignore")[:1] if len(data) == 1 else ""
+            except (OSError, ValueError):
+                self.mode = None
+            return ""
+        time.sleep(timeout)
+        return ""
+
+    def close(self):
+        if self.mode == "posix":
+            try:
+                import termios
+                termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old)
+            except Exception:
+                pass
+        self.mode = None
+
+
+def _open_browser(url):
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+def deck_panel(url, opened, keys):
+    """What the terminal says once the Deck runs. Written for someone who has never left a server running in a
+    window: it says the quiet is normal, where the app is, and how to stop."""
+    lines = ["", "  💻  The Deck is open in your browser." if opened else "  💻  The Deck is running. Open this link in your browser:",
+             f"      {url}", "",
+             "      This window is the Deck's engine. It stays busy for as long as the Deck is open,",
+             "      so it will not take commands. That is normal: it is not frozen. Your app is the browser tab.", ""]
+    if keys:
+        lines += ["      o        open the Deck in the browser again",
+                  "      q        stop the Deck and get this window back  (Ctrl-C does the same)", ""]
+    else:
+        lines += ["      Ctrl-C stops the Deck.", ""]
+    return "\n".join(lines)
+
+
 def serve(cfg, repl=None):
+    print("\n  starting the Deck…", flush=True)
     deck = Deck(cfg, repl)
     port = int((cfg.get("gui") or {}).get("port", 7331) or 7331)
     httpd = None
@@ -661,22 +786,57 @@ def serve(cfg, repl=None):
         except OSError:
             continue
     if httpd is None:
-        print("could not bind a port for the GUI")
+        print("  could not find a free port for the Deck (tried %d to %d). Close another CHODE Deck, or run "
+              "`chode gui --port 7400`." % (port, port + 19))
+        if not deck.owned:
+            deck.stop()
         return
     httpd.daemon_threads = True
     url = f"http://127.0.0.1:{port}/t/{deck.token}/"
-    deck.start()
-    print(f"\n  🖥  the Deck is up → {url}\n  {'' if repl else '   '}Ctrl-C to stop\n")
-    if (cfg.get("gui") or {}).get("open_browser", True):
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
+    # The page is served from its own thread and the session warms up on another, so this one is never stuck in a
+    # wait: the link is on screen in a moment whatever start-up has to do, and a key or Ctrl-C is always heard.
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True).start()
+    opened = bool((cfg.get("gui") or {}).get("open_browser", True)) and _open_browser(url)
+    keys = _Keys()
+    print(deck_panel(url, opened, bool(keys.mode)), flush=True)
+    t0 = time.time()
+    deck.start(wait=False)
+    told = False
     try:
-        httpd.serve_forever()
+        while True:
+            if not told and deck.ready.is_set():
+                told = True
+                took = time.time() - t0
+                print("      ready" + (f" (warming up took {took:.0f} s)" if took >= 3 else "") + "\n", flush=True)
+            k = keys.read(0.25).lower()
+            if k == "q":
+                break
+            if k in ("o", "\r", "\n"):
+                print("      opened the Deck in your browser again" if _open_browser(url)
+                      else f"      could not open a browser from here. Paste this link into one: {url}", flush=True)
     except KeyboardInterrupt:
         pass
     finally:
+        keys.close()
+        print("\n  closing the Deck…", flush=True)
+        closer = threading.Thread(target=_close, args=(httpd, deck), daemon=True)
+        closer.start()
+        try:
+            end = time.time() + 30            # the goodbye may ask the model what to remember; it is not allowed to hold the window
+            while closer.is_alive() and time.time() < end:
+                time.sleep(0.1)
+        except KeyboardInterrupt:
+            pass                               # a second Ctrl-C: the session is already saved, so just go
+        print("  deck closed", flush=True)
+
+
+def _close(httpd, deck):
+    try:
+        stopper = threading.Thread(target=httpd.shutdown, daemon=True)      # waits on the serving thread; never for long
+        stopper.start()
+        stopper.join(3)
         httpd.server_close()
+    except Exception:
+        pass
+    finally:
         deck.stop()
-        print("  deck closed")

@@ -159,7 +159,7 @@ def describe(cfg, client):
     """Human table: what's sent right now, where each value came from, and every override."""
     from .ui import bold, dim, green, yellow
     s = _sampling(cfg)
-    out = [bold(f"  🎚 sampling for {client.provider} / {client.model or '(default)'}")]
+    out = [bold(f"  🔧 sampling for {client.provider} / {client.model or '(default)'}")]
     for p, v, src, sent, why in effective(cfg, client):
         mark = green("→") if sent else dim("·")
         val = dim("off") if v is None else bold(str(v))

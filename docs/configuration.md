@@ -39,6 +39,7 @@ atomically.
 | `order.auto_check` | true | ORDER status at session start + in the system prompt |
 | `order.auto_backup_hours` | 24 | 0 = off |
 | `order.backup_keep` / `order.backup_max_mb` | 10 / 200 | rotation; skip huge projects |
+| `order.auto_backup_max_files` | 20000 | the automatic backup skips a folder (one that is not under git) with more files than this. It never runs in your home folder or at the top of a drive |
 | `rag.auto_index` | true | build/refresh the index in the background at session start |
 | `rag.embeddings` | false | dense vectors via `/embeddings` (OpenAI-style providers only) |
 | `rag.embedding_model` | `""` | default `text-embedding-3-small` (OpenAI) / `nomic-embed-text` (Ollama) |

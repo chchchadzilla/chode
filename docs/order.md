@@ -48,7 +48,10 @@ Score = weighted percentage. Labels: `flat 📏` (<35) · `skipping leg day 🦵
 
 `~/.chode/backups/<project>-<hash>/<timestamp>.tar.gz` + a `.json` sidecar. Respects `.gitignore`
 (uses `git ls-files` incl. untracked-but-not-ignored). Rotated to `order.backup_keep`. Auto every
-`order.auto_backup_hours` at session start, skipped above `order.backup_max_mb`. The model can call
+`order.auto_backup_hours` at session start, skipped above `order.backup_max_mb`. It does not hold the
+session up: after two seconds it carries on in the background. In a folder that is not under git it also
+skips anything over `order.auto_backup_max_files` files, and it never runs in your home folder or at the top
+of a drive. The model can call
 `backup` before risky refactors. `/backup restore N` extracts to a sibling folder — it never
 overwrites your working tree.
 

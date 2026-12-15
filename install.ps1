@@ -7,7 +7,7 @@
 #      otherwise the official installer from python.org (checked: it must be signed by the Python Software Foundation).
 #      Per-user, no administrator rights.
 #   2. Installs CHODE from GitHub's zip of the main branch with pip (or pipx if you have it). No git needed.
-#      Set $env:CHODE_VERSION = "v2.0.2" first to install that tagged version instead.
+#      Set $env:CHODE_VERSION = "v2.0.3" first to install that tagged version instead.
 #   3. Makes a "CHODE" shortcut on the Desktop and in the Start menu, and a projects folder Documents\CHODE.
 #      Set $env:CHODE_NO_SHORTCUTS = "1" to skip. What it made is written to ~\.chode\installed.json so that
 #      `chode uninstall` can remove exactly that.

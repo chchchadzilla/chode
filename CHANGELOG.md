@@ -3,6 +3,35 @@
 All notable changes to CHODE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](https://semver.org/).
 
+## [2.0.3] - 2026-12-15
+
+### Fixed
+- **Opening the Deck could look like a frozen terminal.** Reported from Windows PowerShell the day 2.0.2 went
+  out. `chode gui` did all of its start-up work (checking the model, starting MCP servers, the automatic
+  backup) before it printed a word, on a screen the menu had just cleared, and on Windows the waits in that
+  work swallow Ctrl-C until they end. Once it was up, it printed one line and then ignored the keyboard. Now
+  the link is printed and the browser opened at once, and start-up runs behind the page, which says "Warming
+  up" if that takes more than a moment and sends what you typed when it is done. The window says in plain
+  words that it is the Deck's engine and is not frozen, and it answers: **o** opens the page again, **q**
+  stops the Deck (Ctrl-C still works). Closing the Deck saves the session first and is given 30 seconds for
+  the rest.
+- **Starting CHODE in a big folder that is not a project took minutes.** The automatic backup visited every
+  file before it looked at its size limit: 76 seconds of silence in a test folder of 300,000 files, far longer
+  in a real home folder. The walk now stops the moment a limit is passed (`order.backup_max_mb`, and the new
+  `order.auto_backup_max_files`, 20,000), the automatic backup never runs in your home folder or at the top
+  of a drive, and at start-up it gets two seconds before it carries on in the background. A backup that is cut
+  off is no longer left behind looking like a finished one. The search index's walk has a limit of the same
+  kind.
+- **Slow MCP servers were waited for one after another**, 30 seconds each. They now share one 30 seconds, and a
+  server that is late joins when it is ready.
+- **Three rows of the main menu sat one column to the left.** The icons of *Open the Deck*, *Tuning* and
+  *Health check* were characters that terminals draw narrower than the others. All twelve are now the same
+  width, and a test holds that.
+- A Deck that could not find a free port, opened with `/gui` from a chat, left that chat talking to a page that
+  never opened. It now says what to do and hands the chat back.
+- The Deck's terminal no longer gets a status line printed into it after every answer.
+- Verified here: 256 tests.
+
 ## [2.0.2] - 2026-12-14
 
 ### Changed

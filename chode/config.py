@@ -144,6 +144,7 @@ DEFAULT_CONFIG = {
     "memory": {"auto_reflect": True, "inject": 12, "max_entries": 2000},
     "conscience": {"reflect": True},
     "order": {"auto_check": True, "auto_backup_hours": 24, "backup_keep": 10, "backup_max_mb": 200,
+              "auto_backup_max_files": 20000,
               "auto_about": True},
     "rag": {"auto_index": True, "embeddings": False, "embedding_model": "", "max_files": 4000},
     "publish": {"autocommit": "off", "remote": "origin", "huggingface_repo": "", "sign_off": ""},

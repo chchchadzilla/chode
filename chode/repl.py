@@ -65,13 +65,27 @@ class Repl:
             self.ui.notice("  starting MCP servers…", "dim")
         a.mcp.start_all(quiet=quiet)
         # ORDER: auto backup + background index
-        try:
-            from .order import maybe_auto_backup
-            r = maybe_auto_backup(cfg=self.cfg)
-            if r and r.get("ok") and not quiet:
+        # A person at the keyboard is not made to wait for it: after two seconds the backup carries on behind the
+        # session. A script (-p) waits, since it may be gone before the backup would finish.
+        box = {}
+
+        def _backup():
+            try:
+                from .order import maybe_auto_backup
+                box["r"] = maybe_auto_backup(cfg=self.cfg)
+            except Exception:
+                pass
+        bk = threading.Thread(target=_backup, daemon=True)
+        bk.start()
+        end = time.time() + (600 if a.oneshot else 2)
+        while bk.is_alive() and time.time() < end:
+            time.sleep(0.05)                # short naps, so Ctrl-C is heard on Windows
+        r = box.get("r")
+        if not quiet:
+            if bk.is_alive():
+                self.ui.notice("  🗄  auto-backup is running in the background", "dim")
+            elif r and r.get("ok"):
                 self.ui.notice(f"  🗄  auto-backup: {r['files']} files → {Path(r['path']).name}", "dim")
-        except Exception:
-            pass
         if self.cfg.get("rag", {}).get("auto_index", True):
             threading.Thread(target=self._bg_index, daemon=True).start()
         if a.hooks.has("session_start"):
@@ -156,7 +170,8 @@ class Repl:
             msg = autocommit(cfg=self.cfg, summary=message.splitlines()[0][:60])
             if msg:
                 self.ui.notice("  " + msg, "dim")
-        self.status_line()
+        if getattr(self.ui, "name", "") != "web":      # the Deck shows these numbers in the page; its terminal stays quiet
+            self.status_line()
 
     def _repair_history(self):
         """After an interrupt mid-tool-loop the last assistant message may have unanswered tool calls — all of

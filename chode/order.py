@@ -431,25 +431,59 @@ def _backup_root(cwd):
     return BACKUP_DIR / f"{cwd.name}-{project_key(cwd)}"
 
 
-def _project_files(cwd):
+class _TooBig(Exception):
+    pass
+
+
+def _project_files(cwd, max_files=None, max_bytes=None):
+    """The files a backup holds. A folder under git is asked of git. Any other folder is walked, and the walk gives
+    up (_TooBig) the moment it passes a limit: it used to visit every file first and compare afterwards, which in a
+    home folder meant minutes of silence at start-up."""
     cwd = Path(cwd)
     if (cwd / ".git").exists():
         rc, out = _git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd, timeout=30)
         if rc == 0:
             return [cwd / f for f in out.split("\0") if f and (cwd / f).is_file()]
-    files = []
+    files, size = [], 0
     for dirpath, dirnames, filenames in os.walk(cwd):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for fn in filenames:
-            files.append(Path(dirpath) / fn)
+            f = Path(dirpath) / fn
+            files.append(f)
+            if max_bytes is not None:
+                try:
+                    size += f.stat().st_size
+                except OSError:
+                    pass
+                if size > max_bytes:
+                    raise _TooBig(f"more than {max_bytes / 1e6:.0f} MB")
+        if max_files is not None and len(files) > max_files:
+            raise _TooBig(f"more than {max_files} files")
     return files
 
 
-def backup(cwd=None, cfg=None, note="", max_mb=None):
+def not_a_project(cwd):
+    """A sentence when `cwd` is plainly not one project (the home folder, or the top of a drive), else "". Such a
+    folder is never backed up or scaffolded automatically: it holds everything the person owns."""
+    cwd = Path(cwd).resolve()
+    try:
+        if cwd == Path.home().resolve():
+            return "this is your home folder, not one project"
+    except Exception:
+        pass
+    if cwd.parent == cwd:
+        return "this is the top of a drive, not one project"
+    return ""
+
+
+def backup(cwd=None, cfg=None, note="", max_mb=None, max_files=None):
     cwd = Path(cwd or Path.cwd()).resolve()
     ocfg = (cfg or {}).get("order", {})
     max_mb = max_mb or ocfg.get("backup_max_mb", 200)
-    files = _project_files(cwd)
+    try:
+        files = _project_files(cwd, max_files=max_files, max_bytes=max_mb * 1e6)
+    except _TooBig as e:
+        return {"ok": False, "reason": f"this folder holds {e} (order.backup_max_mb={max_mb}); skipped"}
     total = 0
     for f in files:
         try:
@@ -460,15 +494,23 @@ def backup(cwd=None, cfg=None, note="", max_mb=None):
         return {"ok": False, "reason": f"project is {total/1e6:.0f} MB (> order.backup_max_mb={max_mb}); skipped"}
     root = _backup_root(cwd)
     root.mkdir(parents=True, exist_ok=True)
+    for stale in root.glob("*.part"):       # a backup that was cut off (the window was closed while it ran)
+        try:
+            if time.time() - stale.stat().st_mtime > 3600:
+                stale.unlink()
+        except OSError:
+            pass
     import uuid
     stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
     path = root / f"{stamp}.tar.gz"
-    with tarfile.open(path, "w:gz") as tar:
+    part = root / f"{stamp}.tar.gz.part"    # written under another name, so a half-written archive is never listed as a backup
+    with tarfile.open(part, "w:gz") as tar:
         for f in files:
             try:
                 tar.add(f, arcname=str(f.relative_to(cwd)))
             except Exception:
                 continue
+    os.replace(part, path)
     meta = {"ts": time.time(), "files": len(files), "bytes": total, "note": note, "cwd": str(cwd)}
     (root / f"{stamp}.json").write_text(json.dumps(meta), encoding="utf-8")
     keep = int(ocfg.get("backup_keep", 10) or 10)
@@ -518,6 +560,9 @@ def restore_backup(path, dest):
     return str(dest)
 
 
+AUTO_BACKUP_MAX_FILES = 20000       # an automatic backup is for a project; past this it is something else
+
+
 def maybe_auto_backup(cwd=None, cfg=None):
     ocfg = (cfg or {}).get("order", {})
     hours = ocfg.get("auto_backup_hours", 24)
@@ -526,10 +571,13 @@ def maybe_auto_backup(cwd=None, cfg=None):
     cwd = Path(cwd or Path.cwd())
     if not (cwd / ".git").exists() and not any(cwd.glob("*")):
         return None
+    why = not_a_project(cwd)
+    if why:
+        return {"ok": False, "reason": why + "; no automatic backup here"}
     age = last_backup_age_hours(cwd)
     if age is not None and age < hours:
         return None
-    return backup(cwd, cfg, note="auto")
+    return backup(cwd, cfg, note="auto", max_files=int(ocfg.get("auto_backup_max_files", AUTO_BACKUP_MAX_FILES) or AUTO_BACKUP_MAX_FILES))
 
 
 # --------------------------------------------------------------------------
