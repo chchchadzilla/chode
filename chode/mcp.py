@@ -173,6 +173,7 @@ class McpServer:
 
 class McpManager:
     SEP = "__"
+    START_WAIT = 30         # seconds start-up waits for every server together; a later one joins when ready
 
     def __init__(self, cfg):
         self.servers = {}
@@ -181,23 +182,30 @@ class McpManager:
                 continue
             self.servers[name] = McpServer(name, spec)
 
-    def start_all(self, quiet=False):
+    def start_all(self, quiet=False, timeout=None):
         if not self.servers:
-            return
+            return []
         threads = []
         for s in self.servers.values():
             t = threading.Thread(target=s.start, daemon=True)
             t.start()
             threads.append(t)
-        for t in threads:
-            t.join(timeout=30)
+        # One clock for all of them (it used to be 30 s each, one after another), in short naps: on Windows a long
+        # join() swallows Ctrl-C until it ends, which made a slow server look like a frozen terminal.
+        deadline = time.time() + float(timeout if timeout is not None else self.START_WAIT)
+        while time.time() < deadline and any(t.is_alive() for t in threads):
+            time.sleep(0.1)
+        late = [s.name for s, t in zip(self.servers.values(), threads) if t.is_alive()]
         if quiet:
-            return
+            return late
         for s in self.servers.values():
-            if s.error:
+            if s.name in late:
+                print(dim(f"  mcp: '{s.name}' is still starting; its tools join when it is ready"))
+            elif s.error:
                 print(yellow(f"  mcp: '{s.name}' failed to start: {s.error}"))
             elif s.tools:
                 print(dim(f"  mcp: '{s.name}' connected ({len(s.tools)} tools)"))
+        return late
 
     def tool_defs(self):
         defs = []

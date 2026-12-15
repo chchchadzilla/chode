@@ -2,9 +2,25 @@
 
 ```
 chode gui            # standalone
-/gui                 # from a running session (same history, same brain; Ctrl-C returns to the terminal)
+/gui                 # from a running session (same history, same brain; q returns to the terminal)
 chode gui --port 9000
 ```
+
+## The window you started it from
+
+The Deck is a page in your browser, and the terminal window you started it from is its engine. That window
+prints the link, says it is running, and then stays busy for as long as the Deck is open: it takes no commands
+and prints nothing more. That is how it is meant to look. It is not frozen.
+
+- **o** opens the Deck in the browser again (if you closed the tab, or it never opened).
+- **q** stops the Deck and gives you the window back. Ctrl-C does the same. So does closing the window.
+  On Windows, started from `chode-start.bat`, prefer **q**: after Ctrl-C the command prompt asks
+  "Terminate batch job (Y/N)?", which is Windows asking, not CHODE.
+
+The link is on screen at once. Checking your model and starting MCP servers happens behind the page; the page
+says "Warming up" if that takes more than a moment, and a message you type meanwhile is sent when it is done.
+
+## What it is
 
 One page, served by Python's `http.server` on your own computer. No framework, no build step, and nothing
 loaded from the internet: a Content-Security-Policy header enforces that.

@@ -154,7 +154,7 @@ def run_doctor(cfg):
 
 
 def run_health(cfg):
-    print(bold("\n  ❤️  CHODE health check\n"))
+    print(bold("\n  💓 CHODE health check\n"))
     healthy = True
     client = LLMClient(cfg)
     from .wizard import ping_test
