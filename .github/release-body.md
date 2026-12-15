@@ -20,7 +20,7 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 
 ## Changed
 
-- 🎨 **A new mark.** A "C" in the two CHODE colours with a prompt chevron inside, drawn as plain shapes with no font, so it looks the same on every computer. It is the app icon, the banner, and sits next to the name in the Deck's header.
+- 🎨 **A new look.** CHODE has a mascot. The banner above opens the README and the landing page. The icon cut from it sits next to the name in the Deck and on the landing page, is the tab icon of both, and is the picture on the Windows shortcut the installer makes. Both pages still load nothing from anywhere: the pictures are carried inside the page.
 
 ## Everything from 2.0.1 is still here
 
@@ -29,7 +29,7 @@ Running from a checkout? `git pull`, then `.\chode-start` (Windows) or `./chode-
 ## Honest notes
 
 - The fix was found by running the published 2.0.1, not by its tests. A test now holds it in the terminal, in a session and in the Deck.
-- Still not tested on a real Windows machine: the installer steps (winget, python.org, shortcuts), Windows PowerShell 5.1 itself, and what happens to runners when the terminal closes.
+- Still not tested on a real Windows machine: the installer steps (winget, python.org, shortcuts and the new shortcut picture), Windows PowerShell 5.1 itself, and what happens to runners when the terminal closes.
 - Races were run for real on a Claude subscription only, not yet on Codex or Gemini.
 
-244 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.
+245 offline tests. Full details in [CHANGELOG.md](https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md). Wheels and sdists are attached below.

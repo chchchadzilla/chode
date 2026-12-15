@@ -39,6 +39,9 @@ Changelog = "https://github.com/chchchadzilla/chode/blob/main/CHANGELOG.md"
 [tool.setuptools]
 packages = ["chode"]
 
+[tool.setuptools.package-data]
+chode = ["chode.ico"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

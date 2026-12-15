@@ -178,12 +178,30 @@
     return $py.Exe
   }
 
+  function Get-ChodeIcon($py) {
+    # The picture for the shortcut ships inside the package (chode.ico). Its path comes back through a UTF-8
+    # file, for the reason given in Get-PythonPath. Finding none is never an error: the shortcut then keeps
+    # the picture Windows gives it.
+    $tmp = $null
+    try {
+      $tmp = [System.IO.Path]::GetTempFileName()
+      & $py.Exe @($py.Rest) -c "import os, sys, chode; p = os.path.join(os.path.dirname(os.path.abspath(chode.__file__)), 'chode.ico'); open(sys.argv[1], 'w', encoding='utf-8').write(p if os.path.isfile(p) else '')" $tmp *> $null
+      if ($LASTEXITCODE -eq 0) {
+        $found = [System.IO.File]::ReadAllText($tmp, (New-Object System.Text.UTF8Encoding $false)).Trim()
+        if ($found) { return $found }
+      }
+    } catch { } finally {
+      if ($tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    }
+    return ""
+  }
+
   function Get-ChodeHome {
     if ($env:CHODE_HOME) { return $env:CHODE_HOME }
     return (Join-Path $HOME ".chode")
   }
 
-  function New-ChodeShortcuts([string]$launch, [string]$pyPath, [string]$how) {
+  function New-ChodeShortcuts([string]$launch, [string]$pyPath, [string]$how, [string]$icon) {
     # $launch is what the shortcut runs, already quoted, for example: "C:\...\python.exe" -m chode
     # Each part is on its own: a shortcut that cannot be made never fails the install.
     $made = @()
@@ -197,6 +215,7 @@
     $places = @()
     try { $places += [Environment]::GetFolderPath("Desktop") } catch { }
     try { $places += [Environment]::GetFolderPath("Programs") } catch { }
+    if ($Dry -and $icon) { Say "  would give the shortcut this picture: $icon" }
     $shell = $null
     if (-not $Dry) {
       try { $shell = New-Object -ComObject WScript.Shell } catch { Say "  (could not make shortcuts on this computer: $($_.Exception.Message))" }
@@ -216,6 +235,7 @@
         $s.Arguments = $arguments
         $s.WorkingDirectory = $proj
         $s.Description = "CHODE: say what you want built"
+        if ($icon) { try { if (Test-Path -LiteralPath $icon) { $s.IconLocation = "$icon,0" } } catch { } }
         $s.Save()
         $made += $lnk
       } catch { Say "  (could not make the shortcut in $dir : $($_.Exception.Message))" }
@@ -263,6 +283,7 @@
   $version = ""
   $pyPath = ""
   $launch = ""
+  $icon = ""
   if ($how -eq "pip") {
     $line = (& $py.Exe @($py.Rest) -m chode version 2>$null | Select-Object -First 1)
     if ($LASTEXITCODE -ne 0) {
@@ -272,6 +293,7 @@
     if ("$line" -match "(\d+\.\d+\.\d+)") { $version = $Matches[1] }
     $pyPath = Get-PythonPath $py
     $launch = "`"$pyPath`" -m chode"
+    if ($OnWindows -or $Dry) { $icon = Get-ChodeIcon $py }
   } else {
     $cmd = Get-Command chode -ErrorAction SilentlyContinue
     if ($cmd) {
@@ -282,7 +304,7 @@
   }
 
   $made = @()
-  if ($env:CHODE_NO_SHORTCUTS -ne "1" -and $launch -and ($OnWindows -or $Dry)) { $made = @(New-ChodeShortcuts $launch $pyPath $how) }
+  if ($env:CHODE_NO_SHORTCUTS -ne "1" -and $launch -and ($OnWindows -or $Dry)) { $made = @(New-ChodeShortcuts $launch $pyPath $how $icon) }
 
   Say ""
   $label = "CHODE"
