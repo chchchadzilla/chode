@@ -1,3 +1,5 @@
+![CHODE: code thicc like a tuna can. New in v2.0.2](https://raw.githubusercontent.com/chchchadzilla/chode/main/assets/chodebanner.png)
+
 **CHODE 2.0.2** 🥫
 
 > A small release on top of 2.0.1 "Race": one bug fixed, and a new mark.
