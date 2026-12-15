@@ -39,6 +39,7 @@ case "$*" in
     chmod +x "$d/bin/python" "$d/bin/chode"; exit 0 ;;
   *"-m chode version"*) echo "CHODE 2.0.1 - code thicc like a tuna can"; exit 0 ;;
   *"write(sys.executable)"*) for d; do :; done; printf '%s' "${FAKE_PY_PATH:-/fake/Python313/python.exe}" > "$d"; exit 0 ;;
+  *"chode.ico"*) for d; do :; done; printf '%s' "${FAKE_ICO:-}" > "$d"; exit 0 ;;
   *"print(sys.executable)"*) echo "GARBLED-BY-THE-CONSOLE"; exit 0 ;;
 esac
 exit 0
@@ -237,5 +238,12 @@ def test_ps1_shortcuts_are_exact_optional_and_recorded_nowhere_in_dry_run(tmp_pa
     code, out, log = ps(tmp_path, "python", CHODE_INSTALL_DRYRUN="1", FAKE_PY_PATH=accented)
     line = next(ln for ln in out.splitlines() if "would make the shortcut" in ln)
     assert f'cmd.exe /k ""{accented}" -m chode"' in line and "GARBLED" not in out, line
+    # the shortcut carries CHODE's own picture, found inside the installed package; none found is not an error
+    assert "would give the shortcut this picture" not in out
+    ico = "C:/Users/Zo\u00eb Mu\u00f1oz/AppData/Roaming/Python/Python313/site-packages/chode/chode.ico"
+    code, out, log = ps(tmp_path, "python", CHODE_INSTALL_DRYRUN="1", FAKE_ICO=ico)
+    assert f"would give the shortcut this picture: {ico}" in out and "would make the shortcut" in out, out
+    text = (ROOT / "install.ps1").read_text(encoding="utf-8")
+    assert '$s.IconLocation = "$icon,0"' in text and "Test-Path -LiteralPath $icon" in text
     code, out, log = ps(tmp_path, "python")                                         # off Windows there is nothing to click
     assert "would make" not in out and "double-click" not in out and "type  python -m chode  in any folder" in out

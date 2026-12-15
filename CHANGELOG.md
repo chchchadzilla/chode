@@ -6,9 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](
 ## [2.0.2] - 2026-12-14
 
 ### Changed
-- **A new mark.** A "C" in the two CHODE colours with a prompt chevron inside, drawn as plain shapes with no
-  font, so it looks the same on every computer. It is the app icon, the banner, and now sits next to the name
-  in the Deck's header.
+- **A new look.** CHODE has a mascot and a banner. The banner opens the README, the landing page and the
+  release notes. The icon cut from it sits next to the name on the landing page and in the Deck, is the tab
+  icon of both (the Deck still draws its count of waiting runners on top), and is the picture on the Windows
+  shortcut the installer makes (`chode.ico` ships inside the package). Both pages still load nothing: the
+  pictures are carried inside the page, which makes the landing page 91 KB instead of 23. The pictures live in
+  `assets/chodebanner.png` and `assets/chodeicon.png`; `scripts/make_art.py` makes everything else from them,
+  including `assets/chodesocial.png` for the repository's social preview.
+- The icon `chode banner` makes for your own project uses a new font-free mark: a "C" in two colours with a
+  prompt chevron inside, drawn as plain shapes, so it looks the same on every computer.
 
 ### Fixed
 - **`chode race --help` started a race.** The word `--help` was taken as the task, so the project was copied,
@@ -18,7 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](
   (`-n`) is refused with the list of options, where it used to become the first word of the task. The same
   holds for `/race` and `/side` in a session and for the Deck's box. A quoted task that opens with a dash
   (`chode race "--help flag is broken, fix it"`) is still a task.
-- Verified here: 244 tests.
+- Verified here: 245 tests.
 
 ## [2.0.1] - 2026-12-13
 
