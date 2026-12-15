@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="CHAD and CODE collide in a burst of dust and become CHODE — code thicc like a tuna can" width="100%">
+  <img src="assets/chodebanner.png" alt="CHODE: code thicc like a tuna can. New in v2.0.2: the all-new GUI, and RACE mode, where your Claude and GPT subscriptions race each other" width="100%">
 </p>
 
 <p align="center">
@@ -152,7 +152,7 @@ Details: [docs/lifeline.md](docs/lifeline.md).
 | 🔎 | **Local RAG** | A stdlib BM25 index of your codebase (optional embeddings), auto-built, so the model reads *only* what matters. Fewer tokens, fewer dollars, better answers. `/search`, `/index`. |
 | 🚀 | **Ship & release** | `/ship`: stage → scan for secrets (refuses to commit keys) → model-written conventional commit → push → create the GitHub repo if there isn't one. `/release v1.2.3`: bump versions, changelog, tag, push, GitHub release. Hugging Face uploads too. Optional auto-commit after every change. |
 | 🖥 | **The Deck** | A zero-dependency browser GUI (`chode gui`): streaming chat, tool calls, diff previews, permission buttons, ORDER score, todos and memory in a sidebar. Bound to localhost with a secret token. |
-| 🎨 | **Banners** | `chode banner` makes a banner.png/.svg and icon for any repo in the house style (two words collide, dust, result). Uses a real image model if you have a key; otherwise the built-in generator. The one at the top of this page came out of it. |
+| 🎨 | **Banners** | `chode banner` makes a banner.png/.svg and icon for any repo in the house style (two words collide, dust, result). Uses a real image model if you have a key; otherwise the built-in generator. This repo's [`assets/banner.png`](assets/banner.png) came out of it. |
 | 🪝 | **Hooks, skills, agents, MCP** | Lifecycle hooks (pre/post tool, prompt, session). Portable `SKILL.md` skills. Named sub-agent personas. MCP over stdio *and* HTTP. Sub-agents for parallel/heavy subtasks. |
 | ⚡ | **A better terminal** | Streaming output with live markdown styling, a status line (model · mode · context % · cost), tab completion for `/commands` and `@files`, `/diff`, `/git`, `/undo`, `/cost`, themes, and the collision intro. |
 | 🛡 | **Safety that isn't restrictive** | Four modes (`plan` read-only · `ask` · `edits` · `yolo`). Dangerous commands always need a typed `yes`. Deny lists. Secrets redacted before anything hits a model and blocked from commits. Cloud-metadata SSRF guard. Prompt-injection detection on fetched pages. Config file `chmod 600`. |
