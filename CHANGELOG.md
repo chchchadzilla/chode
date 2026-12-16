@@ -3,6 +3,35 @@
 All notable changes to CHODE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/) · Versioning: [SemVer](https://semver.org/).
 
+## [2.0.4] - 2026-12-16
+
+### Fixed
+- **On Windows the Deck's link could answer `{"error": "not found"}`.** Reported the day 2.0.3 went out: the
+  terminal said the Deck was open, and its link opened that error. An older Deck was still running on the same
+  port. Python's web server asks for `SO_REUSEADDR`, which on Windows means "bind even if another program is
+  listening here", so the new Deck started on a port whose visitors went to the old one, and the old one does
+  not know the new key. The Deck now asks Windows for the port exclusively, so a port in use fails to bind as
+  it does on Linux and macOS, and after binding it asks the port for itself by its key and moves on if another
+  program answers. When the usual port is busy it says so and names the port it took. This also closes a hole:
+  another program on the computer could have bound over a running Deck's port the same way.
+- An old Deck link opened in a browser now says in words that it belongs to an earlier Deck and where the new
+  link is, where it showed `{"error": "not found"}`.
+- **Race never worked on Windows.** Reported the same day: `git checkout failed: error: object directory
+  C:/.../.git/objects? does not exist; check .git/objects/info/alternates`. The "?" is a carriage return. A
+  runner's private copy reads the project's history through git's `alternates` file, and CHODE wrote that file
+  as text, which on Windows puts `\r\n` where the program wrote `\n`; git took the `\r` as part of the path.
+  Every file git reads (`alternates`, the ignore lists) is now written byte for byte, and text handed to git on
+  its input goes in as the bytes it was given. Windows still cannot be run here, so the tests make text files
+  behave the way they do there and then run a real race with real git: the reported error appears without the
+  fix and not with it.
+- **Keep said you had edited files you had not touched**, in a project whose files are stored with Windows
+  line endings while git's `core.autocrlf` is on (Git for Windows turns it on). Found here while forcing
+  Windows line endings onto every Race test, not reported. Git leaves such a file alone, but CHODE compared it
+  after converting its line endings, so a file the runner changed came up as "you changed it too", a file it
+  removed as a conflict, and an undo skipped it as "edited since". A file now counts as untouched when its
+  bytes are the stored ones or when git would store it as the same thing.
+- Verified here: 268 tests.
+
 ## [2.0.3] - 2026-12-15
 
 ### Fixed

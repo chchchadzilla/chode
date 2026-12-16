@@ -15,10 +15,12 @@ import os
 import queue
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
 import webbrowser
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -518,7 +520,11 @@ def make_handler(deck):
                 return self._send(404, "This is CHODE's Deck. Open it with the full link CHODE printed in the terminal: "
                                        "the link carries the key for this session.\n", "text/plain")
             if kind is None:
+                if self.path.startswith("/t/") and "text/html" in (self.headers.get("Accept") or ""):
+                    return self._send(404, STALE_LINK, "text/plain")      # a person followed an old link; say what to do
                 return self._send(404, {"error": "not found"})
+            if sub == "/ping":
+                return self._send(200, {"ok": True, "deck": VERSION})
             if sub == "/":
                 from .deck_page import HTML
                 return self._send(200, HTML.replace("__TOKEN__", token).replace("__VERSION__", VERSION).replace("__TAGLINE__", TAGLINE), "text/html")
@@ -773,29 +779,81 @@ def deck_panel(url, opened, keys):
     return "\n".join(lines)
 
 
+STALE_LINK = ("This link belongs to an earlier CHODE Deck.\n\n"
+              "Every time the Deck starts it gets a new link, so an old one stops working. Use the link in the CHODE "
+              "window that is open now: press o in that window and it opens for you.\n")
+
+
+_WINDOWS = os.name == "nt"
+
+
+class _DeckServer(ThreadingHTTPServer):
+    """The Deck's web server, with a port that is its own.
+
+    Python's web server asks for SO_REUSEADDR. On Linux and macOS that only lets a restarted server take its old port
+    back at once. On Windows it means "bind even if another program is listening on this port": the bind succeeds,
+    and which of the two programs a browser reaches is undefined. A Deck left running from before then answered
+    for the new one, with "not found", because the key in the new link is not its key. So on Windows the port is
+    asked for exclusively, and a port that is in use fails to bind, as it does everywhere else."""
+    daemon_threads = True
+
+    def server_bind(self):
+        if _WINDOWS:
+            self.allow_reuse_address = False
+            exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+            if exclusive is not None:
+                self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+        super().server_bind()
+
+
+def _whose(port, token):
+    """Ask the port for this Deck by its key. True: this Deck answered. False: another program did (so the port is
+    not ours, whatever bind said). None: nothing could be asked, which proves nothing either way."""
+    try:
+        c = HTTPConnection("127.0.0.1", port, timeout=3)
+        c.request("GET", f"/t/{token}/ping")
+        r = c.getresponse()
+        body = r.read(300)
+        c.close()
+    except Exception:
+        return None
+    return r.status == 200 and b'"deck"' in body
+
+
+def _listen(deck, port, tries=20):
+    """Serve the Deck on the first port from `port` on that is really this Deck's. Returns (server, port) or
+    (None, None)."""
+    for p in range(port, port + tries):
+        try:
+            httpd = _DeckServer(("127.0.0.1", p), make_handler(deck))
+        except OSError:
+            continue
+        # The page is served from its own thread and the session warms up on another, so the terminal's thread is
+        # never stuck in a wait: the link is on screen in a moment, and a key or Ctrl-C is always heard.
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True).start()
+        if _whose(p, deck.token) is False or _whose(p, deck.token) is False:    # twice: who answers may vary
+            httpd.shutdown()
+            httpd.server_close()
+            continue
+        return httpd, p
+    return None, None
+
+
 def serve(cfg, repl=None):
     print("\n  starting the Deck…", flush=True)
     deck = Deck(cfg, repl)
-    port = int((cfg.get("gui") or {}).get("port", 7331) or 7331)
-    httpd = None
-    for p in range(port, port + 20):
-        try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", p), make_handler(deck))
-            port = p
-            break
-        except OSError:
-            continue
+    wanted = int((cfg.get("gui") or {}).get("port", 7331) or 7331)
+    httpd, port = _listen(deck, wanted)
     if httpd is None:
         print("  could not find a free port for the Deck (tried %d to %d). Close another CHODE Deck, or run "
-              "`chode gui --port 7400`." % (port, port + 19))
+              "`chode gui --port 7400`." % (wanted, wanted + 19))
         if not deck.owned:
             deck.stop()
         return
-    httpd.daemon_threads = True
     url = f"http://127.0.0.1:{port}/t/{deck.token}/"
-    # The page is served from its own thread and the session warms up on another, so this one is never stuck in a
-    # wait: the link is on screen in a moment whatever start-up has to do, and a key or Ctrl-C is always heard.
-    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True).start()
+    if port != wanted:
+        print(f"  port {wanted} is busy (an older CHODE Deck may still be open, or one has only just closed),\n"
+              f"  so this Deck is on port {port}. Old links will not open it; the link below will.", flush=True)
     opened = bool((cfg.get("gui") or {}).get("open_browser", True)) and _open_browser(url)
     keys = _Keys()
     print(deck_panel(url, opened, bool(keys.mode)), flush=True)

@@ -7,7 +7,7 @@
 # otherwise with pip for your user. Where that cannot work (the system's Python is locked: Debian, Ubuntu, Homebrew
 # "externally managed"; this Python has no pip; you are inside a virtual environment), it makes a private
 # environment in ~/.local/share/chode and links `chode` into ~/.local/bin.
-# It never uses sudo. Set CHODE_VERSION=v2.0.3 to install that tagged version instead of the newest.
+# It never uses sudo. Set CHODE_VERSION=v2.0.4 to install that tagged version instead of the newest.
 set -e
 
 SRC="https://github.com/chchchadzilla/chode/archive/refs/heads/main.zip"
