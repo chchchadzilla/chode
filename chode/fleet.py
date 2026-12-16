@@ -103,8 +103,20 @@ def _excludes(folder, tracked=()):
     lines = [_user_ignore_rules().rstrip("\n")] + JUNK
     lines += ["!/" + re.sub(r"([\\*?\[\]#! ])", r"\\\1", d) + "/" for d in sorted(keep, key=lambda d: (d.count("/"), d))]
     f = Path(folder) / "chode-ignore"
-    f.write_text("\n".join(x for x in lines if x) + "\n", encoding="utf-8")
+    _write_lf(f, "\n".join(x for x in lines if x) + "\n")
     return f.as_posix()
+
+
+def _write_lf(path, text):
+    """Write a file git will read, byte for byte. Opened as text, a file on Windows gets "\\r\\n" for every "\\n",
+    and git takes the "\\r" as part of the line: a path in `alternates` then names a folder that does not exist
+    ("object directory C:/.../.git/objects? does not exist"), which stopped every race on Windows."""
+    Path(path).write_bytes(text.encode("utf-8"))
+
+
+def _text(raw):
+    """A program's output as text, line endings folded to "\\n" (what reading it in text mode did)."""
+    return (raw or b"").decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _git(args, cwd, git_dir=None, work_tree=None, env=None, check=True, timeout=120, stdin_text=None, safe=False,
@@ -132,15 +144,18 @@ def _git(args, cwd, git_dir=None, work_tree=None, env=None, check=True, timeout=
     if os.name == "nt":
         kw["creationflags"] = 0x08000000        # CREATE_NO_WINDOW: no console flash when the Deck runs this
     try:
-        p = subprocess.run(cmd, cwd=str(cwd), env=e, capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=timeout, input=stdin_text, stdin=None if stdin_text is not None else subprocess.DEVNULL, **kw)
+        # What git is told goes in as the bytes it was given: in text mode Windows turns each "\\n" into "\\r\\n".
+        told = stdin_text.encode("utf-8") if stdin_text is not None else None
+        p = subprocess.run(cmd, cwd=str(cwd), env=e, capture_output=True, timeout=timeout, input=told,
+                           stdin=None if told is not None else subprocess.DEVNULL, **kw)
     except FileNotFoundError:
         raise FleetError(NO_GIT)
     except subprocess.TimeoutExpired:
         raise FleetError(f"git {args[0]} took longer than {timeout}s in {cwd}")
+    out = _text(p.stdout)
     if check and p.returncode != 0:
-        raise FleetError(f"git {args[0]} failed: {(p.stderr or p.stdout).strip()[:400]}")
-    return p.stdout.rstrip("\n") if p.returncode == 0 else ""
+        raise FleetError(f"git {args[0]} failed: {(_text(p.stderr) or out).strip()[:400]}")
+    return out.rstrip("\n") if p.returncode == 0 else ""
 
 
 class Base:
@@ -266,7 +281,7 @@ def snapshot(cwd=None):
         shadow.parent.mkdir(parents=True, exist_ok=True)
         _git(["init", "-q", "--bare", "--template=", str(shadow)], root)
     (shadow / "info").mkdir(exist_ok=True)          # every time, so a newer CHODE's list reaches an older shadow
-    (shadow / "info" / "exclude").write_text("\n".join(SHADOW_EXCLUDES) + "\n", encoding="utf-8")
+    _write_lf(shadow / "info" / "exclude", "\n".join(SHADOW_EXCLUDES) + "\n")
     left = []
     tree = _tree(root, git_dir=shadow, work_tree=root, left_out=left)
     last = _git(["rev-parse", "-q", "--verify", "refs/chode/last^{commit}"], root, git_dir=shadow, check=False)
@@ -324,7 +339,7 @@ def _inspector(base, wt, seed=None):
         _git(["init", "-q", "--bare", "--template=", str(insp)], Path(wt).parent)
         info = insp / "objects" / "info"
         info.mkdir(parents=True, exist_ok=True)
-        (info / "alternates").write_text(_source_path(base, "objects").resolve().as_posix() + "\n", encoding="utf-8")
+        _write_lf(info / "alternates", _source_path(base, "objects").resolve().as_posix() + "\n")
         for key in _INHERIT:                    # the settings that decide how files look on disk
             val = base.git(["config", "--get", key], check=False)
             if val:
@@ -349,7 +364,7 @@ def add_copy(base, path, name, copy=COPY_IGNORED):
         _git(["symbolic-ref", "HEAD", "refs/heads/chode-runner"], path)
         info = path / ".git" / "objects" / "info"
         info.mkdir(parents=True, exist_ok=True)
-        (info / "alternates").write_text(_source_path(base, "objects").resolve().as_posix() + "\n", encoding="utf-8")
+        _write_lf(info / "alternates", _source_path(base, "objects").resolve().as_posix() + "\n")
         for key in _INHERIT:                    # the settings that decide how files look on disk, and who you are
             val = base.git(["config", "--get", key], check=False)
             if val:
@@ -628,25 +643,37 @@ def _cquote(p):
 
 
 def _now(base, paths):
-    """{path: (kind, blob id)} for the project's files as they are NOW. The id is what git would store for the
-    file (or, for a symlink, for where it points); None for anything that is not a file or a symlink."""
+    """{path: (kind, id, raw)} for the project's files as they are NOW; both ids are None for anything that is not
+    a file or a symlink. `id` is what git would store for the file under the project's line-ending settings and
+    `raw` is the id of its bytes exactly as they are. A file IS a stored one when either matches (`_is`): where
+    core.autocrlf is on (Git for Windows sets it), git still leaves a file alone that was stored with "\r\n", so
+    going by `id` alone would say you had changed every such file."""
     paths = list(dict.fromkeys(paths))
-    out = {p: (_kind(base.root / p), None) for p in paths}
+    out = {p: (_kind(base.root / p), None, None) for p in paths}
     real = [p for p in paths if out[p][0] == "file"]
     if real:
-        got = _git(["hash-object", "--stdin-paths"], base.root, git_dir=base.shadow,
-                   work_tree=base.root if base.shadow else None,
-                   stdin_text="".join(_cquote(p) + "\n" for p in real), timeout=900).split("\n")
-        if len(got) != len(real) or not all(got):
-            raise FleetError("git could not read every file it was asked about, so nothing was changed "
-                             f"({len(real)} asked, {len([g for g in got if g])} answered)")
-        for p, g in zip(real, got):
-            out[p] = ("file", g)
+        asked = "".join(_cquote(p) + "\n" for p in real)
+        both = []
+        for how in ([], ["--no-filters"]):
+            got = _git(["hash-object"] + how + ["--stdin-paths"], base.root, git_dir=base.shadow,
+                       work_tree=base.root if base.shadow else None, stdin_text=asked, timeout=900).split("\n")
+            if len(got) != len(real) or not all(got):
+                raise FleetError("git could not read every file it was asked about, so nothing was changed "
+                                 f"({len(real)} asked, {len([g for g in got if g])} answered)")
+            both.append(got)
+        for p, g, r in zip(real, *both):
+            out[p] = ("file", g, r)
     for p in paths:
         if out[p][0] == "link":
-            out[p] = ("link", _git(["hash-object", "--no-filters", "--stdin"], base.root, git_dir=base.shadow,
-                                   stdin_text=os.readlink(base.root / p)))
+            g = _git(["hash-object", "--no-filters", "--stdin"], base.root, git_dir=base.shadow,
+                     stdin_text=os.readlink(base.root / p))
+            out[p] = ("link", g, g)
     return out
+
+
+def _is(entry, kind, blob):
+    """Is this entry of `_now` a `kind` whose content is the stored `blob`? (None: nothing with content.)"""
+    return entry[0] == kind and blob in entry[1:]
 
 
 def _hash_now(base, paths):
@@ -686,12 +713,12 @@ def plan_keep(base, wt, tree=None):
     now = _now(base, [r[0] for r in rows])
     plan = []
     for path, status, old, new, old_mode, new_mode in rows:
-        kind, cur = now[path]
+        kind = now[path][0]
 
-        def is_(blob, mode):                    # is the project's file exactly this entry of a tree?
+        def is_(blob, mode, entry=now[path]):   # is the project's file exactly this entry of a tree?
             if blob is None:
-                return kind == "none"
-            return kind == ("link" if mode == "120000" else "file") and cur == blob
+                return entry[0] == "none"
+            return _is(entry, "link" if mode == "120000" else "file", blob)
 
         over_dir = False
         if "\ufffd" in path:
@@ -854,18 +881,18 @@ def _put_back(base, undo_dir, manifest, force=()):
             if kind == "dir" and e["path"] in made:
                 _drop_made(root, target, made)  # folders the keep made here, emptied by the entries undone so far
                 kind = _kind(target)
-            cur = now[e["path"]][1] if kind == now[e["path"]][0] else None
+            cur = now[e["path"]] if kind == now[e["path"]][0] else (kind, None, None)
             if e["op"] == "chmod":
                 if kind != "file":
                     skipped.append(e["path"])
                     continue
                 os.chmod(target, e["mode"])
-            elif (kind, cur) == (e["was"], e["was_id"]) or (e["was"] == "dir" and kind in ("dir", "none")):
+            elif _is(cur, e["was"], e["was_id"]) or (e["was"] == "dir" and kind in ("dir", "none")):
                 # never written (the keep was cut off before it), or already put back; the folders the keep made
                 # on the way to it still go
                 if e["was"] == "none":
                     _prune_up(root, target.parent, only=made)
-            elif ((kind, cur) != (e["now"], e["now_id"]) and e["path"] not in force
+            elif (not _is(cur, e["now"], e["now_id"]) and e["path"] not in force
                   and not (kind == "none" and e["was"] in ("file", "link"))):
                 skipped.append(e["path"])       # edited since the keep
                 continue

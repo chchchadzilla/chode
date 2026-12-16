@@ -294,7 +294,7 @@ def test_a_deck_that_finds_no_port_says_what_to_do_and_hands_the_chat_back(proje
     class Taken:
         def __init__(self, *a, **k):
             raise OSError("in use")
-    monkeypatch.setattr(gui, "ThreadingHTTPServer", Taken)
+    monkeypatch.setattr(gui, "_DeckServer", Taken)
     with mock_llm(script=["hi"]) as m:
         cfg["base_urls"] = {"local": m.url}
         r = Repl(cfg, None, ui=SilentUI())

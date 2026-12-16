@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/chchchadzilla/chode/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/chchchadzilla/chode?style=flat-square&color=ff3fb3&label=release"></a>
-  <img alt="tests" src="https://img.shields.io/badge/tests-256%20passing%20offline-3dff8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-268%20passing%20offline-3dff8f?style=flat-square">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2ee6ff?style=flat-square"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-2ee6ff?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-1%20(requests)-2ee6ff?style=flat-square">

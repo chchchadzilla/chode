@@ -17,6 +17,10 @@ and prints nothing more. That is how it is meant to look. It is not frozen.
   On Windows, started from `chode-start.bat`, prefer **q**: after Ctrl-C the command prompt asks
   "Terminate batch job (Y/N)?", which is Windows asking, not CHODE.
 
+The link always opens the Deck that printed it. If the usual port (7331) is busy, because another Deck is
+still open or one has only just closed, the Deck says so and uses the next port; each Deck has its own link,
+and an old link opened in a browser says to use the new one.
+
 The link is on screen at once. Checking your model and starting MCP servers happens behind the page; the page
 says "Warming up" if that takes more than a moment, and a message you type meanwhile is sent when it is done.
 
